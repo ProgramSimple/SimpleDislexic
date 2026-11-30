@@ -11,8 +11,7 @@ ORG_NAME = "SimpleDislexic"
 VERSION = __version__
 
 # GitHub "owner/repo" that hosts releases (app updates + language packs).
-# Change this once the public repository exists.
-UPDATE_REPO = os.environ.get("SIMPLEDISLEXIC_REPO", "OWNER/SimpleDislexic")
+UPDATE_REPO = os.environ.get("SIMPLEDISLEXIC_REPO", "ProgramSimple/SimpleDislexic")
 LANGPACK_TAG = "langpacks-v1"  # release tag that holds language-pack assets
 
 OLLAMA_URL = os.environ.get("SIMPLEDISLEXIC_OLLAMA_URL", "http://127.0.0.1:11434")

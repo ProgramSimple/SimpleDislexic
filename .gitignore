@@ -1,2 +1,7 @@
 # KDE Dolphin folder settings
 .directory
+
+# Installer builds
+build/
+dist/installers/
+__pycache__/

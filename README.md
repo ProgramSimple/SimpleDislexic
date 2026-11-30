@@ -40,6 +40,17 @@ pip install -e .
 simpledislexic                  # or: python -m simpledislexic
 ```
 
+On **Windows** (PowerShell), from the SimpleDislexic folder:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m simpledislexic
+```
+
+(Calling `.venv\Scripts\python` directly avoids PowerShell's script-execution
+block on `Activate.ps1`.)
+
 On Fedora you can reuse the system Qt: `sudo dnf install python3-pyside6` then
 create the venv with `--system-site-packages`.
 
@@ -123,7 +134,23 @@ suggested after four exactly-typed letters and never as a "did you mean".
 3. App releases are normal GitHub releases tagged `vX.Y.Z`; "Check for updates"
    compares against the latest one and opens its page.
 
-Installers (Windows setup wizard, Linux packages) are not part of this version.
+### Installers
+
+| Platform | File | Built by |
+|----------|------|----------|
+| Windows 11 (64-bit) | `SimpleDislexic-<ver>-Setup.exe` (setup wizard) | `packaging\windows\build.ps1` (needs Python + Inno Setup 6) |
+| Debian 12+ / Ubuntu 24.04+ | `simpledislexic_<ver>_amd64.deb` | `packaging/linux/build-in-container.sh` |
+| Fedora | `simpledislexic-<ver>-1.x86_64.rpm` | same script (one build, both packages) |
+
+Each installer contains its own Python and Qt (PyInstaller), so nothing else
+has to be installed. Pushing a tag such as `v0.1.0` runs
+`.github/workflows/installers.yml`, which builds all three and attaches them to
+the GitHub release.
+
+Install with `sudo apt install ./simpledislexic_*.deb` or
+`sudo dnf install ./simpledislexic-*.rpm`; on Windows run the Setup.exe
+(it installs for the current user without admin rights unless you pick
+"all users"). Uninstalling keeps your settings and personal words.
 
 ## Licence
 
