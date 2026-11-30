@@ -1,3 +1,22 @@
+Metadata-Version: 2.4
+Name: simpledislexic
+Version: 0.1.0
+Summary: A free, open-source, offline word predictor for people with dyslexia.
+License-Expression: MIT
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+License-File: LICENSE
+License-File: NOTICE.md
+Requires-Dist: PySide6>=6.6
+Requires-Dist: psutil>=5.9
+Requires-Dist: requests>=2.28
+Requires-Dist: pynput>=1.7
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
+Requires-Dist: wordfreq>=3.1; extra == "dev"
+Requires-Dist: pyflakes; extra == "dev"
+Dynamic: license-file
+
 # SimpleDislexic (desktop app)
 
 A free, open-source word predictor for people with dyslexia — an alternative to
@@ -78,7 +97,7 @@ testing or a portable copy).
 
 ```bash
 pip install -e ".[dev]"
-pytest                          # 98 tests: predictor, settings, AI policy, network, real QML UI (offscreen)
+pytest                          # 97 tests: predictor, settings, AI policy, network, real QML UI (offscreen)
 ```
 
 ### Project layout
@@ -117,9 +136,8 @@ suggested after four exactly-typed letters and never as a "did you mean".
 ### Publishing (once the GitHub repository exists)
 
 1. Set `UPDATE_REPO = "your-name/SimpleDislexic"` in `simpledislexic/config.py`.
-2. Create a release tagged `langpacks-v1` and upload `dist/lang/fr.tsv.gz`,
-   `dist/lang/es.tsv.gz` plus `fr.fixes.tsv.gz` / `es.fixes.tsv.gz` (the app
-   verifies every file against `data/langpacks.json`).
+2. Create a release tagged `langpacks-v1` and upload `dist/lang/fr.tsv.gz` and
+   `dist/lang/es.tsv.gz` (the app verifies them against `data/langpacks.json`).
 3. App releases are normal GitHub releases tagged `vX.Y.Z`; "Check for updates"
    compares against the latest one and opens its page.
 

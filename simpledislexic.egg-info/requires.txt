@@ -1,0 +1,9 @@
+PySide6>=6.6
+psutil>=5.9
+requests>=2.28
+pynput>=1.7
+
+[dev]
+pytest>=8
+wordfreq>=3.1
+pyflakes
