@@ -1,0 +1,46 @@
+"""Prompts for the local-AI writing helpers."""
+from __future__ import annotations
+
+import re
+
+LANGUAGE_NAMES = {
+    "en": "English", "fr": "French", "es": "Spanish", "de": "German", "ru": "Russian",
+    "ja": "Japanese", "it": "Italian", "pt": "Portuguese", "zh": "Chinese", "ar": "Arabic",
+    "pl": "Polish", "nl": "Dutch", "uk": "Ukrainian", "ko": "Korean", "tr": "Turkish",
+}
+
+TASKS = ("improve", "define", "translate")
+
+_SYSTEM = ("You are a gentle writing helper for people with dyslexia. Answer briefly in "
+           "plain, simple words. Never add greetings, notes or explanations unless asked.")
+
+
+def build(task: str, text: str, language: str = "en", target: str = "en") -> tuple[str, str]:
+    """Return (system, prompt) for *task*."""
+    text = text.strip()
+    lang = LANGUAGE_NAMES.get(language, "English")
+    if task == "improve":
+        return _SYSTEM, (
+            f"Fix the spelling, grammar and punctuation of this {lang} text and make it read "
+            f"clearly. Keep the writer's meaning and voice. Reply with ONLY the corrected "
+            f"text.\n\nText:\n{text}")
+    if task == "define":
+        return _SYSTEM, (
+            f"Give a short, simple definition of the {lang} word \"{text}\" in {lang}, "
+            f"then one short example sentence. Format:\nMeaning: ...\nExample: ...")
+    if task == "translate":
+        tgt = LANGUAGE_NAMES.get(target, target)
+        return _SYSTEM, (f"Translate this text into {tgt}. Reply with ONLY the translation."
+                         f"\n\nText:\n{text}")
+    raise ValueError(f"unknown AI task: {task}")
+
+
+def clean(output: str) -> str:
+    """Strip thinking blocks / code fences some models add."""
+    out = re.sub(r"<think>.*?</think>", "", output, flags=re.S).strip()
+    out = re.sub(r"^```\w*\n|\n```$", "", out).strip()
+    return out
+
+
+def is_single_word(text: str) -> bool:
+    return bool(re.fullmatch(r"[^\W\d_]+(?:['’-][^\W\d_]+)*", text.strip()))
