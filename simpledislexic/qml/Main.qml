@@ -138,9 +138,24 @@ ApplicationWindow {
     function currentWord() {
         if (editor.selectedText.trim() !== "") return editor.selectedText.trim()
         if (Backend.fragment !== "") return Backend.fragment
+        return currentWordRange().text
+    }
+
+    // The selected word, or the word just before the cursor, with where it sits
+    // in the writing box (so "Use" can swap in the translation).
+    function currentWordRange() {
+        if (editor.selectedText.trim() !== "") {
+            const sel = editor.selectedText
+            const lead = sel.length - sel.replace(/^\s+/, "").length
+            const word = sel.trim()
+            return { text: word, start: editor.selectionStart + lead,
+                     end: editor.selectionStart + lead + word.length }
+        }
         const before = editor.text.substring(0, editor.cursorPosition)
-        const m = before.match(/([^\s.,!?;:]+)\s*$/)
-        return m ? m[1] : ""
+        const m = before.match(/([^\s.,!?;:]+)[\s.,!?;:]*$/)
+        if (!m) return { text: "", start: -1, end: -1 }
+        const start = m.index
+        return { text: m[1], start: start, end: start + m[1].length }
     }
 
     function aiAction(task) {
@@ -148,6 +163,12 @@ ApplicationWindow {
         if (task === "define") {
             text = currentWord()
             aiTargetStart = aiTargetEnd = -1
+        } else if (task === "translate") {
+            // One word at a time; Backend.runAi refuses anything longer.
+            const w = currentWordRange()
+            text = w.text
+            aiTargetStart = w.start
+            aiTargetEnd = w.end
         } else if (editor.selectedText.trim() !== "") {
             text = editor.selectedText
             aiTargetStart = editor.selectionStart
@@ -471,7 +492,7 @@ ApplicationWindow {
             onTriggered: bar.aiAction("define")
         }
         MenuItem {
-            text: "Translate (AI)"
+            text: "Translate word (AI)"
             visible: Settings.device_tier !== "low" && bar.writingBox
             height: visible ? implicitHeight : 0
             onTriggered: bar.aiAction("translate")

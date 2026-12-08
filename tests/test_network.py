@@ -72,6 +72,37 @@ def test_langpack_http_error(home, repo, monkeypatch):
         langpacks.download("xx", session=FakeSession(FakeResp(status=404)))
 
 
+def test_langpack_urls_point_at_repo_tag_then_release(repo):
+    first, second = langpacks.asset_urls("fr.tsv.gz")
+    assert first == ("https://raw.githubusercontent.com/someone/SimpleDislexic/"
+                     f"{config.LANGPACK_TAG}/dist/lang/fr.tsv.gz")
+    assert second == ("https://github.com/someone/SimpleDislexic/releases/download/"
+                      f"{config.LANGPACK_TAG}/fr.tsv.gz")
+
+
+def test_langpack_falls_back_to_release(home, repo, monkeypatch):
+    body = b"pretend gzip"
+    _pack(monkeypatch, body)
+
+    class RepoMissing(FakeSession):
+        def get(self, url, **kw):
+            self.urls.append(url)
+            return FakeResp(status=404) if "raw.githubusercontent" in url else FakeResp(body=body)
+
+    session = RepoMissing(None)
+    langpacks.download("xx", session=session)
+    assert (langpacks.install_dir() / "xx.tsv.gz").read_bytes() == body
+    assert [("raw." in u) for u in session.urls] == [True, False]
+
+
+def test_repo_copies_match_pinned_checksums():
+    """dist/lang/ (what the langpacks tag serves) must match what the app expects."""
+    lang_dir = config.PACKAGE_DIR.parent / "dist" / "lang"
+    for files in langpacks.manifest().values():
+        for f in files:
+            assert langpacks.sha256_file(lang_dir / f.name) == f.sha256, f.name
+
+
 def test_langpack_unconfigured_repo(home, monkeypatch):
     monkeypatch.setattr(config, "UPDATE_REPO", "OWNER/SimpleDislexic")
     with pytest.raises(langpacks.LangPackError, match="not configured"):

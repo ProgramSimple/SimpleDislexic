@@ -648,11 +648,13 @@ class Backend(QObject):
         if not text:
             self.toast.emit("Type or select some text first.")
             return False
-        if task == "define" and not ai_tasks.is_single_word(text):
-            self.toast.emit("Select a single word to define.")
+        if task in ("define", "translate") and not ai_tasks.is_single_word(text):
+            self.toast.emit("Select a single word to define." if task == "define" else
+                            "Translation works one word at a time: select a single word.")
             return False
+        target = ai_tasks.LANGUAGE_NAMES.get(self._raw.get("ai_translate_target"), "")
         titles = {"improve": "Improved sentence", "define": f"Meaning of “{text}”",
-                  "translate": "Translation"}
+                  "translate": f"“{text}” in {target}" if target else "Translation"}
         self._ai_title = titles.get(task, task)
         self._ai_open = True
         self._ai_busy = True

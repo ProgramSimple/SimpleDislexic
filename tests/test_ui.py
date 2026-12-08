@@ -106,6 +106,42 @@ def test_exam_mode_blocks_ai(ui):
     assert ctx.backend.aiMode == "partial"
 
 
+def test_translate_is_one_word_at_a_time(ui):
+    ctx, _, _ = ui
+    ctx.settings.apply("device_tier", "mid")
+    ctx.settings.apply("ai_mode", "partial")
+    toasts = []
+    ctx.backend.toast.connect(toasts.append)
+    try:
+        assert ctx.backend.runAi("translate", "the big dog") is False
+        assert "one word at a time" in toasts[-1]
+        assert ctx.backend.aiPanelOpen is False
+    finally:
+        ctx.backend.toast.disconnect(toasts.append)
+
+
+def test_translate_picks_one_word_from_the_writing_box(ui):
+    from PySide6.QtCore import QMetaObject, Q_ARG, Q_RETURN_ARG
+    ctx, messages, _ = ui
+    bar = ctx.engine.rootObjects()[0]
+    editor = bar.findChild(object, "editor")
+
+    def word_range():
+        r = QMetaObject.invokeMethod(bar, "currentWordRange", Q_RETURN_ARG("QVariant"))
+        r = r.toVariant() if hasattr(r, "toVariant") else r
+        return r["text"], int(r["start"]), int(r["end"])
+
+    editor.setProperty("text", "I like dogs. ")
+    editor.setProperty("cursorPosition", 13)
+    assert word_range() == ("dogs", 7, 11)
+    QMetaObject.invokeMethod(editor, "select", Q_ARG("int", 2), Q_ARG("int", 6))   # "like"
+    assert word_range() == ("like", 2, 6)
+    QMetaObject.invokeMethod(editor, "select", Q_ARG("int", 1), Q_ARG("int", 7))   # " like " -> trimmed
+    assert word_range() == ("like", 2, 6)
+    editor.setProperty("text", "")
+    assert qml_errors(messages) == []
+
+
 def test_setting_changes_reach_backend(ui, tmp_path):
     """Regression: setting changes must reach Python (language reload etc.)."""
     ctx, messages, _ = ui

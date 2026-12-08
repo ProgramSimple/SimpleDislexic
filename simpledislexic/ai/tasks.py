@@ -29,9 +29,11 @@ def build(task: str, text: str, language: str = "en", target: str = "en") -> tup
             f"Give a short, simple definition of the {lang} word \"{text}\" in {lang}, "
             f"then one short example sentence. Format:\nMeaning: ...\nExample: ...")
     if task == "translate":
+        # Translation is limited to one word at a time (app.py enforces it too).
         tgt = LANGUAGE_NAMES.get(target, target)
-        return _SYSTEM, (f"Translate this text into {tgt}. Reply with ONLY the translation."
-                         f"\n\nText:\n{text}")
+        return _SYSTEM, (
+            f"Translate the {lang} word \"{text}\" into {tgt}. Reply with ONLY the "
+            f"{tgt} word (or the shortest usual phrase if {tgt} has no single word for it).")
     raise ValueError(f"unknown AI task: {task}")
 
 

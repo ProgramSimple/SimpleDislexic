@@ -515,7 +515,7 @@ Window {
                             }
                         }
                     }
-                    Hint { text: "The local AI can improve sentences, define words and translate (also into Russian, German, Japanese and more). It runs on this computer with Ollama - nothing is sent to the internet." }
+                    Hint { text: "The local AI can improve sentences, define words and translate one word at a time (also into Russian, German, Japanese and more). It runs on this computer with Ollama - nothing is sent to the internet." }
                     Hint {
                         visible: !Backend.aiInstalled
                         color: Theme.danger

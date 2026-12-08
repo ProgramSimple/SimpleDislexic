@@ -210,7 +210,7 @@ Window {
                 spacing: Theme.px(10)
                 SectionTitle { text: "Use AI helpers?" }
                 Text {
-                    text: "A small AI on this computer can improve sentences, explain words and translate. Nothing is sent to the internet. It needs the free Ollama app."
+                    text: "A small AI on this computer can improve sentences, explain words and translate words. Nothing is sent to the internet. It needs the free Ollama app."
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize; color: Theme.text
                     wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }

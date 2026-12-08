@@ -92,6 +92,7 @@ def test_ai_prompts():
         system, prompt = tasks.build(task, "hello", "en", "ja")
         assert "hello" in prompt and system
     assert "Japanese" in tasks.build("translate", "x", "en", "ja")[1]
+    assert 'French word "chat"' in tasks.build("translate", "chat", "fr", "en")[1]
     with pytest.raises(ValueError):
         tasks.build("hack", "x")
     assert tasks.clean("<think>hmm</think>\n```\nHi\n```") == "Hi"

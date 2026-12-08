@@ -1,8 +1,11 @@
 """Language packs: English is bundled, others are downloaded once and verified.
 
-Pack files are published as assets of the GitHub release tagged
-``config.LANGPACK_TAG``. Their SHA-256 checksums are pinned in
-``data/langpacks.json`` so a tampered or truncated download is rejected.
+Pack files are downloaded straight from the GitHub repository: the copies in
+``dist/lang/`` at the git tag ``config.LANGPACK_TAG`` (a tag, not ``main``, so
+later edits to the word lists can never break the checksums of released apps).
+The same files attached to that tag's GitHub release are the fallback.
+Their SHA-256 checksums are pinned in ``data/langpacks.json`` so a tampered or
+truncated download is rejected.
 """
 from __future__ import annotations
 
@@ -69,8 +72,17 @@ def available_languages() -> list[dict]:
              "bundled": l in BUNDLED} for l in langs]
 
 
-def asset_url(filename: str) -> str:
-    return f"https://github.com/{config.UPDATE_REPO}/releases/download/{config.LANGPACK_TAG}/{filename}"
+REPO_LANG_DIR = "dist/lang"
+
+
+def asset_urls(filename: str) -> list[str]:
+    """Where *filename* is downloaded from, in order: the repository's own copy
+    at the pinned tag, then the file attached to that tag's release."""
+    repo, tag = config.UPDATE_REPO, config.LANGPACK_TAG
+    return [
+        f"https://raw.githubusercontent.com/{repo}/{tag}/{REPO_LANG_DIR}/{filename}",
+        f"https://github.com/{repo}/releases/download/{tag}/{filename}",
+    ]
 
 
 def sha256_file(path: Path) -> str:
@@ -100,26 +112,10 @@ def download(lang: str, progress: Callable[[float], None] | None = None,
     try:
         for f in files:
             fd, tmp_name = tempfile.mkstemp(dir=dest, prefix=f".{f.name}.", suffix=".part")
+            os.close(fd)
             tmp = Path(tmp_name)
             staged.append((tmp, dest / f.name))
-            h = hashlib.sha256()
-            try:
-                with os.fdopen(fd, "wb") as out, http.get(asset_url(f.name), stream=True,
-                                                          timeout=30) as resp:
-                    if resp.status_code != 200:
-                        raise LangPackError(f"Download failed (HTTP {resp.status_code}).")
-                    for block in resp.iter_content(CHUNK):
-                        if cancelled():
-                            raise LangPackError("Download cancelled.")
-                        out.write(block)
-                        h.update(block)
-                        done += len(block)
-                        if progress:
-                            progress(min(done / total, 1.0))
-            except requests.RequestException as exc:
-                raise LangPackError(f"Network error: {exc}") from exc
-            if h.hexdigest() != f.sha256:
-                raise LangPackError(f"{f.name} is corrupted (checksum mismatch). Please retry.")
+            done += _fetch(http, f, tmp, done, total, progress, cancelled)
         for tmp, final in staged:
             os.replace(tmp, final)
         staged.clear()
@@ -129,6 +125,39 @@ def download(lang: str, progress: Callable[[float], None] | None = None,
                 tmp.unlink()
             except OSError:
                 pass
+
+
+def _fetch(http: requests.Session, f: PackFile, tmp: Path, done: int, total: int,
+           progress: Callable[[float], None] | None, cancelled: Callable[[], bool]) -> int:
+    """Download *f* into *tmp* from the first source that has it; return its size."""
+    problem = ""
+    for url in asset_urls(f.name):
+        got = 0
+        h = hashlib.sha256()
+        try:
+            with tmp.open("wb") as out, http.get(url, stream=True, timeout=30) as resp:
+                if resp.status_code != 200:
+                    problem = f"Download failed (HTTP {resp.status_code})."
+                    log.info("%s: HTTP %s", url, resp.status_code)
+                    continue
+                for block in resp.iter_content(CHUNK):
+                    if cancelled():
+                        raise LangPackError("Download cancelled.")
+                    out.write(block)
+                    h.update(block)
+                    got += len(block)
+                    if progress:
+                        progress(min((done + got) / total, 1.0))
+        except requests.RequestException as exc:
+            problem = f"Network error: {exc}"
+            log.info("%s: %s", url, exc)
+            continue
+        if h.hexdigest() != f.sha256:
+            problem = f"{f.name} is corrupted (checksum mismatch). Please retry."
+            log.warning("%s: checksum mismatch", url)
+            continue
+        return got
+    raise LangPackError(problem or f"Could not download {f.name}.")
 
 
 def remove(lang: str) -> None:

@@ -16,11 +16,12 @@ Qt (PySide6 / Qt Quick) for **Windows 11, Debian/Ubuntu and Fedora**.
 - **Learns from you** (only correctly spelled words), **favourite words**,
   **your own words** (names, slang) and **hidden words** — all stored locally.
 - **Read aloud** with the system's voices, adjustable speed and voice.
-- **Languages**: English built in; French and Spanish download once.
+- **Languages**: English built in; French and Spanish download once from this
+  GitHub repository (the repository must be public for that to work).
 - **Local AI mode** (optional, via [Ollama](https://ollama.com)): improve a
-  sentence, define a word, translate into many languages (Russian, German,
-  Japanese…). Follows the device tier: off on low-end, on demand on mid-range,
-  stays ready on high-end until idle.
+  sentence, define a word, translate a word (one word at a time) into many
+  languages (Russian, German, Japanese…). Follows the device tier: off on
+  low-end, on demand on mid-range, stays ready on high-end until idle.
 - **Exam mode**: hard-disables every AI feature, shows `EXAM MODE` on the bar,
   and pops a system notification if AI is attempted.
 - **Themes**: follows the OS light/dark mode and accent colour, or light, dark,
@@ -125,12 +126,20 @@ cp dist/lang/manifest.json simpledislexic/data/langpacks.json   # pin checksums
 Offensive words listed in `tools/sensitive/` are flagged so they are only
 suggested after four exactly-typed letters and never as a "did you mean".
 
-### Publishing (once the GitHub repository exists)
+### Publishing
 
-1. Set `UPDATE_REPO = "your-name/SimpleDislexic"` in `simpledislexic/config.py`.
-2. Create a release tagged `langpacks-v1` and upload `dist/lang/fr.tsv.gz`,
-   `dist/lang/es.tsv.gz` plus `fr.fixes.tsv.gz` / `es.fixes.tsv.gz` (the app
-   verifies every file against `data/langpacks.json`).
+1. `UPDATE_REPO` in `simpledislexic/config.py` names the GitHub repository
+   (`ProgramSimple/SimpleDislexic`). It must be public for language downloads
+   and update checks to work.
+2. Language packs are downloaded from the repository itself: the files in
+   `dist/lang/` at the git tag `langpacks-v1`, for example
+   `https://raw.githubusercontent.com/ProgramSimple/SimpleDislexic/langpacks-v1/dist/lang/fr.tsv.gz`.
+   The copies attached to the `langpacks-v1` release are the fallback. The app
+   verifies every file against `data/langpacks.json`. To ship new word lists,
+   rebuild them, commit, tag `langpacks-v2`, and update `LANGPACK_TAG` and the
+   pinned checksums; never move an existing tag, or older apps reject the files.
+   Keep the `langpacks-*` release marked as a pre-release so "Check for updates"
+   never mistakes it for an app version.
 3. App releases are normal GitHub releases tagged `vX.Y.Z`; "Check for updates"
    compares against the latest one and opens its page.
 
