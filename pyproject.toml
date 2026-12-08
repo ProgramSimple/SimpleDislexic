@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simpledislexic"
-version = "0.1.0"
+version = "0.2.0"
 description = "A free, open-source, offline word predictor for people with dyslexia."
 readme = "README.md"
 license = "MIT"
