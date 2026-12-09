@@ -167,7 +167,7 @@ suggested after four exactly-typed letters and never as a "did you mean".
 
 | Platform | File | Built by |
 |----------|------|----------|
-| Windows 11 (64-bit) | `SimpleDislexic-<ver>-Setup.exe` (setup wizard) | `packaging\windows\build.ps1` (needs Python + Inno Setup 6) |
+| Windows 11 (64-bit) | `SimpleDislexic-<ver>-Setup.exe` (setup wizard) | `packaging\windows\build.ps1` (needs Python 3.12 + Inno Setup 6) |
 | Debian 12+ / Ubuntu 24.04+ | `simpledislexic_<ver>_amd64.deb` | `packaging/linux/build-in-container.sh` |
 | Fedora | `simpledislexic-<ver>-1.x86_64.rpm` | same script (one build, both packages) |
 

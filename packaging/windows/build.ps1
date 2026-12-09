@@ -1,12 +1,20 @@
 # Builds dist\installers\SimpleDislexic-<version>-Setup.exe on Windows.
-# Needs Python 3.10+ (py launcher) and Inno Setup 6 (winget install JRSoftware.InnoSetup).
+# Needs Python 3.12 (py launcher) and Inno Setup 6 (winget install JRSoftware.InnoSetup).
+# The natural voice (Piper) needs onnxruntime, which has no wheels for Python 3.15
+# yet, so the newest Python is not always usable: set $env:PYTHON to choose one.
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
 $ErrorActionPreference = "Stop"
 Set-Location (Resolve-Path "$PSScriptRoot\..\..")
 
 function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed ($LASTEXITCODE)" } }
 
-if (-not (Test-Path build\venv-win)) { py -3 -m venv build\venv-win; Check "venv" }
+if (-not (Test-Path build\venv-win)) {
+    if ($env:PYTHON) { & $env:PYTHON -m venv build\venv-win }
+    elseif ($env:pythonLocation) { & "$env:pythonLocation\python.exe" -m venv build\venv-win }  # actions/setup-python
+    else { py -3.12 -m venv build\venv-win }
+    Check "venv"
+}
+& build\venv-win\Scripts\python.exe --version
 $py = "build\venv-win\Scripts\python.exe"
 & $py -m pip install --quiet --upgrade pip; Check "pip upgrade"
 & $py -m pip install --quiet -r requirements.txt "pyinstaller>=6.10" pillow; Check "pip install"
