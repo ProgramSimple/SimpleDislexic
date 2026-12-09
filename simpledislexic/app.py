@@ -17,11 +17,12 @@ from PySide6.QtQml import QQmlApplicationEngine, QQmlPropertyMap, qmlRegisterSin
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from simpledislexic import config, langpacks, updates
+from simpledislexic import config, langpacks, updates, voices
 from simpledislexic.ai import tasks as ai_tasks
 from simpledislexic.ai.manager import AI_WARNING, EXAM_BLOCK_MESSAGE, effective_policy
 from simpledislexic.ai.ollama_client import AIError, OllamaClient
 from simpledislexic.core import device
+from simpledislexic.core.exam_lock import ExamLock, enforce as enforce_exam_lock
 from simpledislexic.core.settings import DEFAULTS, Settings
 from simpledislexic.icons import IconProvider
 from simpledislexic.notify import notify
@@ -77,12 +78,13 @@ class SettingsMap(QQmlPropertyMap):
     its methods cannot be used as slots, because the map's meta-object is dynamic.
     """
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, exam_lock: ExamLock | None = None):
         with warnings.catch_warnings():
             # PySide only offers the (deprecated) plain constructor for subclasses.
             warnings.simplefilter("ignore", DeprecationWarning)
             super().__init__()
         self._settings = settings
+        self._exam_lock = exam_lock
         self.listeners: list[Callable[[str], None]] = []
         for key, value in settings.as_dict().items():
             self.insert(key, value)
@@ -97,6 +99,9 @@ class SettingsMap(QQmlPropertyMap):
             return
         if hasattr(value, "toVariant"):
             value = value.toVariant()
+        if (key == "exam_mode" and value is not True and self._exam_lock is not None
+                and self._exam_lock.is_set()):
+            value = True  # password-locked: only Backend.disableExamMode can turn it off
         changed = self._settings.set(key, value)
         validated = self._settings.get(key)
         if self.value(key) != validated:
@@ -120,14 +125,19 @@ class Backend(QObject):
     updateStateChanged = Signal()
     wordsChanged = Signal()
     systemWideChanged = Signal()
+    examLockChanged = Signal()
+    voiceStateChanged = Signal()  # download busy / progress / message
+    voiceOptionsChanged = Signal()  # the list of voices, or which one is in use
     toast = Signal(str)  # short in-app message
     requestSettings = Signal()
     requestShow = Signal()
     _sw_event = Signal(str, str)  # from the keyboard-hook thread
 
-    def __init__(self, settings: SettingsMap, raw: Settings, app: QApplication):
+    def __init__(self, settings: SettingsMap, raw: Settings, app: QApplication,
+                 exam_lock: ExamLock):
         super().__init__()
         self._settings, self._raw, self._app = settings, raw, app
+        self._exam_lock = exam_lock
         self._dispatch = _Dispatcher()
         self._pool = QThreadPool.globalInstance()
         self.tray: QSystemTrayIcon | None = None
@@ -145,6 +155,13 @@ class Backend(QObject):
         self._lang_busy = False
         self._lang_progress = 0.0
         self._lang_message = ""
+        self._lang_pending = ""  # language being downloaded, shown as the choice meanwhile
+
+        # natural voices
+        self._voice_pending = ""  # voice being downloaded, shown as the choice meanwhile
+        self._voice_busy = False
+        self._voice_progress = 0.0
+        self._voice_message = ""
 
         # AI
         self._ai = OllamaClient()
@@ -185,16 +202,24 @@ class Backend(QObject):
     def _on_setting(self, key: str) -> None:
         if key == "language":
             self._load_language(self._raw.get("language"))
-        if key in ("read_rate", "read_voice", "language"):
+        if key in ("read_rate", "read_voice", "language", "natural_voice", "natural_voices"):
             self._configure_speech()
+        if key in ("language", "natural_voices"):
+            self.voiceOptionsChanged.emit()
         if key in ("exam_mode", "ai_mode", "device_tier"):
             self._apply_ai_policy()
         if key == "typing_mode":
             self._apply_typing_mode()
 
+    def _chosen_voice(self) -> str:
+        return self._raw.get("natural_voices").get(self._raw.get("language"), "")
+
     def _configure_speech(self) -> None:
-        self.speech.configure(self._raw.get("read_rate"), self._raw.get("read_voice"),
-                              self._raw.get("language"))
+        lang = self._raw.get("language")
+        natural = voices.active(lang, self._chosen_voice(), self._raw.get("natural_voice"))
+        model, speaker = natural if natural else (None, None)
+        self.speech.configure(self._raw.get("read_rate"), self._raw.get("read_voice"), lang,
+                              model, speaker)
 
     def finish_startup(self) -> None:
         self._apply_typing_mode()
@@ -303,6 +328,10 @@ class Backend(QObject):
     def languageMessage(self) -> str:
         return self._lang_message
 
+    @Property(str, notify=languageStateChanged)
+    def languagePending(self) -> str:
+        return self._lang_pending
+
     @Slot(str)
     def chooseLanguage(self, code: str) -> None:
         """Select a language, downloading its pack first when needed."""
@@ -312,6 +341,7 @@ class Backend(QObject):
         self._lang_busy = True
         self._lang_progress = 0.0
         self._lang_message = "Downloading…"
+        self._lang_pending = code
         self.languageStateChanged.emit()
 
         def progress(frac: float) -> None:
@@ -323,6 +353,7 @@ class Backend(QObject):
         def done(_: Any) -> None:
             self._lang_busy = False
             self._lang_message = ""
+            self._lang_pending = ""
             self.languagesChanged.emit()
             self.languageStateChanged.emit()
             self._settings.apply("language", code)
@@ -330,9 +361,89 @@ class Backend(QObject):
         def failed(msg: str) -> None:
             self._lang_busy = False
             self._lang_message = msg
+            self._lang_pending = ""  # the previous language is shown as chosen again
             self.languageStateChanged.emit()
 
         self.run_async(lambda: langpacks.download(code, progress), done, failed)
+
+    # ------------------------------------------------------------------ natural voices
+    @Property(bool, notify=voiceOptionsChanged)  # fixed for a run, but tests can swap it
+    def voiceSupported(self) -> bool:
+        return voices.supported()
+
+    @Property("QVariantList", notify=voiceOptionsChanged)
+    def voiceOptions(self) -> list[dict]:
+        return voices.listing(self._raw.get("language"), self._chosen_voice())
+
+    @Property(bool, notify=voiceStateChanged)
+    def voiceBusy(self) -> bool:
+        return self._voice_busy
+
+    @Property(float, notify=voiceStateChanged)
+    def voiceProgress(self) -> float:
+        return self._voice_progress
+
+    @Property(str, notify=voiceStateChanged)
+    def voiceMessage(self) -> str:
+        return self._voice_message
+
+    @Property(str, notify=voiceStateChanged)
+    def voicePending(self) -> str:
+        return self._voice_pending
+
+    def _set_voice_choice(self, lang: str, voice_id: str) -> None:
+        chosen = dict(self._raw.get("natural_voices"))
+        chosen[lang] = voice_id
+        self._settings.apply("natural_voices", chosen)
+
+    @Slot(str)
+    def chooseVoice(self, voice_id: str) -> None:
+        """Use a natural voice, downloading it first when needed."""
+        lang = self._raw.get("language")
+        voice = voices.get(lang, voice_id)
+        if voice is None or voice.id != voice_id or self._voice_busy:
+            return
+        if voices.is_installed(voice):
+            self._set_voice_choice(lang, voice_id)
+            return
+        self._voice_busy = True
+        self._voice_progress = 0.0
+        self._voice_message = f"Downloading {voice.name}…"
+        self._voice_pending = voice_id
+        self.voiceStateChanged.emit()
+
+        def progress(frac: float) -> None:
+            def upd() -> None:
+                self._voice_progress = frac
+                self.voiceStateChanged.emit()
+            self._dispatch.call.emit(upd)
+
+        def done(_: Any) -> None:
+            self._voice_busy = False
+            self._voice_message = ""
+            self._voice_pending = ""
+            self._set_voice_choice(lang, voice_id)
+            self._configure_speech()  # the choice may not have changed
+            self.voiceOptionsChanged.emit()
+            self.voiceStateChanged.emit()
+
+        def failed(msg: str) -> None:
+            self._voice_busy = False
+            self._voice_message = msg
+            self._voice_pending = ""  # the voice in use is shown as chosen again
+            self.voiceStateChanged.emit()
+
+        self.run_async(lambda: voices.download(voice, progress), done, failed)
+
+    @Slot(str)
+    def removeVoice(self, voice_id: str) -> None:
+        voice = voices.get(self._raw.get("language"), voice_id)
+        if voice is None or voice.id != voice_id or self._voice_busy:
+            return
+        self.speech.stop()
+        voices.remove(voice)
+        self._configure_speech()
+        self.voiceOptionsChanged.emit()
 
     @Slot(str)
     def removeLanguage(self, code: str) -> None:
@@ -768,6 +879,43 @@ class Backend(QObject):
 
         self.run_async(work, done, failed)
 
+    # ------------------------------------------------------------------ exam mode
+    @Property(bool, notify=examLockChanged)
+    def examPasswordSet(self) -> bool:
+        return self._exam_lock.is_set()
+
+    @Slot(str, result=str)
+    def enableExamMode(self, password: str) -> str:
+        """Turn exam mode on, locked with *password*. Returns an error message, or ""."""
+        try:
+            self._exam_lock.set(password)
+        except ValueError as exc:
+            return str(exc)
+        except OSError as exc:
+            log.warning("Could not save the exam mode password: %s", exc)
+            return "Could not save the password, so exam mode is still off."
+        self.examLockChanged.emit()
+        self._settings.apply("exam_mode", True)
+        return ""
+
+    @Slot(str, result=str)
+    def disableExamMode(self, password: str) -> str:
+        """Turn exam mode off if *password* is right. Returns an error message, or ""."""
+        if self._exam_lock.is_set():
+            wait = self._exam_lock.wait_seconds()
+            if wait:
+                return f"Too many wrong passwords. Try again in {wait} seconds."
+            if not self._exam_lock.verify(password):
+                return "Wrong password."
+            try:
+                self._exam_lock.clear()
+            except OSError as exc:
+                log.warning("Could not delete the exam mode password: %s", exc)
+                return "Could not remove the password, so exam mode is still on."
+            self.examLockChanged.emit()
+        self._settings.apply("exam_mode", False)
+        return ""
+
     @Slot(str)
     def aiTryUse(self, _reason: str = "") -> None:
         """Called when a disabled AI control is touched (exam mode notification)."""
@@ -876,8 +1024,10 @@ def create_app(argv: list[str] | None = None) -> AppContext:
     raw = Settings(config.config_dir() / "settings.json")
     if not raw.get("first_run_done"):
         raw.set("device_tier", device.detect().recommended_tier)
-    settings = SettingsMap(raw)
-    backend = Backend(settings, raw, app)
+    exam_lock = ExamLock(config.config_dir() / "exam_lock.json")
+    enforce_exam_lock(raw, exam_lock)  # the password file wins over settings.json
+    settings = SettingsMap(raw, exam_lock)
+    backend = Backend(settings, raw, app, exam_lock)
     backend.tray = _setup_tray(app, backend, icon)
     backend.hasTrayChanged.emit()
 

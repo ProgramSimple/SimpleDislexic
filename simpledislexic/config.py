@@ -13,6 +13,7 @@ VERSION = __version__
 # GitHub "owner/repo" that hosts releases (app updates + language packs).
 UPDATE_REPO = os.environ.get("SIMPLEDISLEXIC_REPO", "ProgramSimple/SimpleDislexic")
 LANGPACK_TAG = "langpacks-v1"  # release tag that holds language-pack assets
+VOICE_TAG = "voices-v1"  # release tag of the optional natural-voice mirror
 
 OLLAMA_URL = os.environ.get("SIMPLEDISLEXIC_OLLAMA_URL", "http://127.0.0.1:11434")
 DEFAULT_AI_MODEL = "gemma3:1b"

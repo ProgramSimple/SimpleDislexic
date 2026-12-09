@@ -41,6 +41,8 @@ DEFAULTS: dict[str, Any] = {
     "read_rate": 0.0,  # -1.0 .. 1.0 (QTextToSpeech rate)
     "read_voice": "",
     "read_on_select": False,
+    "natural_voice": True,  # use a downloaded natural voice instead of the system one
+    "natural_voices": {"en": "", "es": "", "fr": ""},  # chosen voice id ("" = default)
     # device / AI
     "device_tier": "mid",
     "ai_mode": "off",

@@ -3,7 +3,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
 
-// Modal message with Confirm / Cancel buttons.
+// Modal message with Confirm / Cancel buttons. Child items (text fields, say)
+// are shown between the message and the buttons. With closeOnConfirm: false the
+// dialog stays open on Confirm, so the handler can check input and call accept().
 Popup {
     id: root
     property string title: ""
@@ -11,8 +13,13 @@ Popup {
     property string confirmText: "Continue"
     property string cancelText: "Cancel"
     property bool warning: false
+    property bool confirmEnabled: true
+    property bool closeOnConfirm: true
+    default property alias extra: extraCol.data
     signal confirmed()
     signal cancelled()
+
+    function accept() { _accepted = true; close() }
 
     parent: Overlay.overlay
     modal: true
@@ -59,6 +66,12 @@ Popup {
             lineHeight: 1.25
             Layout.fillWidth: true
         }
+        ColumnLayout {
+            id: extraCol
+            visible: children.length > 0
+            spacing: Theme.px(8)
+            Layout.fillWidth: true
+        }
         RowLayout {
             Layout.alignment: Qt.AlignRight
             spacing: Theme.px(8)
@@ -70,7 +83,11 @@ Popup {
             PillButton {
                 text: root.confirmText
                 primary: true
-                onClicked: { root._accepted = true; root.close(); root.confirmed() }
+                enabled: root.confirmEnabled
+                onClicked: {
+                    if (root.closeOnConfirm) root.accept()
+                    root.confirmed()
+                }
             }
         }
     }

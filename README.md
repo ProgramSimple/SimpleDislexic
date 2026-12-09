@@ -15,7 +15,10 @@ Qt (PySide6 / Qt Quick) for **Windows 11, Debian/Ubuntu and Fedora**.
   (`their / there / they're`).
 - **Learns from you** (only correctly spelled words), **favourite words**,
   **your own words** (names, slang) and **hidden words** — all stored locally.
-- **Read aloud** with the system's voices, adjustable speed and voice.
+- **Read aloud** with natural, human-sounding voices that work offline
+  ([Piper](https://github.com/OHF-Voice/piper1-gpl); a man's and a woman's voice
+  for each language, about 60–75 MB each, downloaded once when chosen in
+  *Settings → Read aloud*), or with the system's voices. Adjustable speed.
 - **Languages**: English built in; French and Spanish download once from this
   GitHub repository (the repository must be public for that to work).
 - **Local AI mode** (optional, via [Ollama](https://ollama.com)): improve a
@@ -23,7 +26,10 @@ Qt (PySide6 / Qt Quick) for **Windows 11, Debian/Ubuntu and Fedora**.
   languages (Russian, German, Japanese…). Follows the device tier: off on
   low-end, on demand on mid-range, stays ready on high-end until idle.
 - **Exam mode**: hard-disables every AI feature, shows `EXAM MODE` on the bar,
-  and pops a system notification if AI is attempted.
+  and pops a system notification if AI is attempted. Whoever turns it on (a
+  teacher, say) chooses a temporary password, which is needed to turn it off
+  again. Only a salted hash of the password is kept, in `exam_lock.json` in the
+  settings folder, and it is deleted when exam mode is turned off.
 - **Themes**: follows the OS light/dark mode and accent colour, or light, dark,
   custom colours; any font (Lexend, OpenDyslexic…), text size, interface size,
   extra letter spacing, animation speed or animations off.
@@ -59,7 +65,7 @@ create the venv with `--system-site-packages`.
 
 | Feature | Fedora | Debian / Ubuntu |
 |---------|--------|-----------------|
-| Read aloud | `speech-dispatcher espeak-ng` | `speech-dispatcher espeak-ng` |
+| Read aloud with the system voice | `speech-dispatcher espeak-ng` | `speech-dispatcher espeak-ng` |
 | Qt on X11 | (included) | `libxcb-cursor0` |
 | Notifications fallback | `libnotify` | `libnotify-bin` |
 
@@ -86,11 +92,16 @@ personal words and downloaded languages in `~/.local/share/SimpleDislexic/`.
 Set `SIMPLEDISLEXIC_HOME=/some/dir` to keep everything in one folder (handy for
 testing or a portable copy).
 
+Forgot the exam mode password? Quit SimpleDislexic, delete `exam_lock.json`
+from the settings folder above, and start it again: exam mode can then be
+turned off without a password.
+
 ## Development
 
 ```bash
-pip install -e ".[dev]"
-pytest                          # 98 tests: predictor, settings, AI policy, network, real QML UI (offscreen)
+pip install -e ".[dev]"         # add ",voice" for natural voices (Python 3.12-3.14 for now:
+                                # Piper needs onnxruntime, which has no 3.15 wheels yet)
+pytest                          # 158 tests: predictor, settings, AI policy, exam lock, voices, network, real QML UI (offscreen)
 ```
 
 ### Project layout
@@ -105,7 +116,9 @@ simpledislexic/
   textinput/          system-wide typing (pynput hooks + pure tracker), Wayland detection
   langpacks.py        verified language-pack downloads
   updates.py          manual GitHub release check
-  tts.py, notify.py   read aloud, system notifications
+  tts.py, notify.py   read aloud (natural or system voice), system notifications
+  voices.py           natural-voice downloads (pinned in data/voices.json)
+  natural_voice.py    Piper synthesis, sentence by sentence, played with QtMultimedia
   qml/                Main bar, Settings, First-run wizard, components (iPhone-style switch…)
   data/               bundled English lexicon, pinned pack checksums, icons
 tools/build_lexicon.py  rebuilds word lists from wordfreq + Hunspell (+ misspelling lists)
@@ -140,7 +153,14 @@ suggested after four exactly-typed letters and never as a "did you mean".
    pinned checksums; never move an existing tag, or older apps reject the files.
    Keep the `langpacks-*` release marked as a pre-release so "Check for updates"
    never mistakes it for an app version.
-3. App releases are normal GitHub releases tagged `vX.Y.Z`; "Check for updates"
+3. Natural voices are downloaded from Hugging Face
+   (`rhasspy/piper-voices`) at the commit pinned in `data/voices.json`, and
+   checked against the pinned SHA-256s. Optionally attach the same files to a
+   `voices-v1` release (pre-release) of this repository as a fallback for
+   networks that block Hugging Face; the asset names are the `file` names in
+   `data/voices.json`. Only add voices whose whole training chain is openly
+   licensed (see Piper's `docs/COMMERCIAL_USE.md`) and credit them in NOTICE.md.
+4. App releases are normal GitHub releases tagged `vX.Y.Z`; "Check for updates"
    compares against the latest one and opens its page.
 
 ### Installers
@@ -163,4 +183,7 @@ Install with `sudo apt install ./simpledislexic_*.deb` or
 
 ## Licence
 
-MIT — see `LICENSE`. Word-list data is CC BY-SA 4.0 — see `NOTICE.md`.
+The source code is MIT — see `LICENSE`. Word-list data is CC BY-SA 4.0 and the
+natural voices have their own licences — see `NOTICE.md`. The installers bundle
+Piper and espeak-ng (GPL-3.0-or-later), so the installers as a whole are
+distributed under the GPL-3.0; the source code in this repository stays MIT.

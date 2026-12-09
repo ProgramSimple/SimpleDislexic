@@ -104,10 +104,21 @@ def download(lang: str, progress: Callable[[float], None] | None = None,
     if "OWNER/" in config.UPDATE_REPO:
         raise LangPackError("The download server is not configured yet "
                             "(set UPDATE_REPO in config.py).")
+    download_files(files, install_dir(), lambda f: asset_urls(f.name), progress, session,
+                   cancelled)
+
+
+def download_files(files: list[PackFile], dest: Path, urls_for: Callable[[PackFile], list[str]],
+                   progress: Callable[[float], None] | None = None,
+                   session: requests.Session | None = None,
+                   cancelled: Callable[[], bool] = lambda: False) -> None:
+    """Download *files* into *dest*, trying ``urls_for(file)`` in order and checking
+    each against its pinned SHA-256. Files are only moved into place once all of
+    them verified, so a failure never leaves a half-installed set."""
     http = session or requests.Session()
     total = sum(f.size for f in files) or 1
     done = 0
-    dest = install_dir()
+    dest.mkdir(parents=True, exist_ok=True)
     staged: list[tuple[Path, Path]] = []
     try:
         for f in files:
@@ -115,7 +126,7 @@ def download(lang: str, progress: Callable[[float], None] | None = None,
             os.close(fd)
             tmp = Path(tmp_name)
             staged.append((tmp, dest / f.name))
-            done += _fetch(http, f, tmp, done, total, progress, cancelled)
+            done += _fetch(http, f, urls_for(f), tmp, done, total, progress, cancelled)
         for tmp, final in staged:
             os.replace(tmp, final)
         staged.clear()
@@ -127,11 +138,12 @@ def download(lang: str, progress: Callable[[float], None] | None = None,
                 pass
 
 
-def _fetch(http: requests.Session, f: PackFile, tmp: Path, done: int, total: int,
-           progress: Callable[[float], None] | None, cancelled: Callable[[], bool]) -> int:
-    """Download *f* into *tmp* from the first source that has it; return its size."""
+def _fetch(http: requests.Session, f: PackFile, urls: list[str], tmp: Path, done: int,
+           total: int, progress: Callable[[float], None] | None,
+           cancelled: Callable[[], bool]) -> int:
+    """Download *f* into *tmp* from the first of *urls* that has it; return its size."""
     problem = ""
-    for url in asset_urls(f.name):
+    for url in urls:
         got = 0
         h = hashlib.sha256()
         try:

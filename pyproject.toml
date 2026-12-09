@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "wordfreq>=3.1", "pyflakes"]
+# Natural read-aloud voices. Optional: without it the system voice is used.
+voice = ["piper-tts>=1.9,<2"]
 
 [project.gui-scripts]
 simpledislexic = "simpledislexic.app:main"

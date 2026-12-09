@@ -5,7 +5,7 @@
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 PKG = ROOT / "simpledislexic"
@@ -30,14 +30,19 @@ def submodules_on_disk(package):
 
 # pynput picks its backend (xorg / win32 / uinput) with importlib at runtime.
 hidden = submodules_on_disk("pynput") + collect_submodules("simpledislexic")
+
+# Piper (natural voices) ships espeak-ng's data and a native library in its package.
+piper_datas, piper_binaries, piper_hidden = collect_all("piper_tts")
+hidden += piper_hidden
 if not WINDOWS:
     hidden += submodules_on_disk("Xlib")
 
 # Qt modules the app never uses: keeps the installers much smaller.
+# (QtMultimedia is used: it plays the natural voice.)
 unused_qt = [
     "Qt3DAnimation", "Qt3DCore", "Qt3DExtras", "Qt3DInput", "Qt3DLogic", "Qt3DRender",
     "QtBluetooth", "QtCharts", "QtConcurrent", "QtDataVisualization", "QtDesigner",
-    "QtGraphs", "QtGraphsWidgets", "QtHelp", "QtHttpServer", "QtLocation", "QtMultimedia",
+    "QtGraphs", "QtGraphsWidgets", "QtHelp", "QtHttpServer", "QtLocation",
     "QtMultimediaWidgets", "QtNetworkAuth", "QtNfc", "QtPdf", "QtPdfWidgets",
     "QtPositioning", "QtQuick3D", "QtRemoteObjects", "QtScxml", "QtSensors",
     "QtSerialBus", "QtSerialPort", "QtSpatialAudio", "QtSql", "QtStateMachine",
@@ -52,7 +57,8 @@ a = Analysis(
     datas=[
         (str(PKG / "data"), "simpledislexic/data"),
         (str(PKG / "qml"), "simpledislexic/qml"),
-    ],
+    ] + piper_datas,
+    binaries=piper_binaries,
     hiddenimports=hidden,
     excludes=excludes,
     noarchive=False,
