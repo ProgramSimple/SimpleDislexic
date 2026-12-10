@@ -55,7 +55,12 @@ QtObject {
     readonly property bool animate: Settings.animations
     function ms(base) { return animate ? Math.round(base * Settings.animation_speed) : 0 }
 
-    function icon(name) { return Qt.resolvedUrl("../data/icons/" + name + ".svg") }
+    // The app's own icon: the smallest drawn size (icons.APP_ICON_SIZES) that
+    // covers `pixels` device pixels, so small icons use the hand-drawn small PNGs.
+    function appIcon(pixels) {
+        const size = [16, 24, 32, 48, 64, 128, 256].find(s => s >= pixels) || 256
+        return Qt.resolvedUrl("../data/icons/app-" + size + ".png")
+    }
     // Monochrome icon drawn in `colour` (rendered by Python, see icons.py).
     function tinted(name, colour) { return "image://icons/" + name + "/" + String(colour).substring(1) }
 }

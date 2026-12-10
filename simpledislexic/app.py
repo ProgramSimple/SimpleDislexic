@@ -24,7 +24,7 @@ from simpledislexic.ai.ollama_client import AIError, OllamaClient
 from simpledislexic.core import device
 from simpledislexic.core.exam_lock import ExamLock, enforce as enforce_exam_lock
 from simpledislexic.core.settings import DEFAULTS, Settings
-from simpledislexic.icons import IconProvider
+from simpledislexic.icons import IconProvider, app_icon
 from simpledislexic.notify import notify
 from simpledislexic.predictor.engine import Predictor, split_context
 from simpledislexic.predictor.fuzzy import fold
@@ -1018,7 +1018,7 @@ def create_app(argv: list[str] | None = None) -> AppContext:
     app.setApplicationVersion(config.VERSION)
     app.setDesktopFileName("simpledislexic")
     app.setQuitOnLastWindowClosed(False)
-    icon = QIcon(str(config.PACKAGE_DIR / "data" / "icons" / "app.svg"))
+    icon = app_icon()
     app.setWindowIcon(icon)
 
     raw = Settings(config.config_dir() / "settings.json")

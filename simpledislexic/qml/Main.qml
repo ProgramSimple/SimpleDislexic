@@ -252,7 +252,7 @@ ApplicationWindow {
                         anchors.fill: parent
                         spacing: Theme.px(6)
                         Image {
-                            source: Theme.icon("app")
+                            source: Theme.appIcon(Theme.px(20) * Screen.devicePixelRatio)
                             sourceSize: Qt.size(Theme.px(20), Theme.px(20))
                             Layout.leftMargin: Theme.px(2)
                         }

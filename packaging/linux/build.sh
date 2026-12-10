@@ -15,7 +15,7 @@ VPY=$VENV/bin/python
 "$VPY" -m pip install --quiet -r requirements.txt "pyinstaller>=6.10"
 
 export VERSION=$("$VPY" packaging/prepare.py version)
-QT_QPA_PLATFORM=offscreen "$VPY" packaging/prepare.py icons
+"$VPY" packaging/prepare.py icons
 
 rm -rf build/pyinstaller
 "$VPY" -m PyInstaller --noconfirm --clean --log-level WARN \

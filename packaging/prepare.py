@@ -1,7 +1,7 @@
 """Build helpers shared by the Linux and Windows installer scripts.
 
     python packaging/prepare.py version   -> prints the app version
-    python packaging/prepare.py icons     -> build/icons/{png sizes, .ico, version_info.txt}
+    python packaging/prepare.py icons     -> build/icons/{simpledislexic.ico, version_info.txt}
 """
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "icons"
+ICONS = ROOT / "simpledislexic" / "data" / "icons"
+ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)  # same as simpledislexic.icons.APP_ICON_SIZES
 
 
 def version() -> str:
@@ -19,34 +21,18 @@ def version() -> str:
 
 
 def icons() -> None:
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QGuiApplication, QImage, QPainter
-    from PySide6.QtSvg import QSvgRenderer
-
-    app = QGuiApplication.instance() or QGuiApplication(["prepare", "-platform", "offscreen"])
+    # The app icon is drawn by hand at each size (data/icons/app-<size>.png).
+    # The Windows .ico keeps every one of them as drawn, rather than shrinking
+    # the biggest. The Linux packages install the PNGs themselves (nfpm.yaml).
     OUT.mkdir(parents=True, exist_ok=True)
-    renderer = QSvgRenderer(str(ROOT / "simpledislexic" / "data" / "icons" / "app.svg"))
-    pngs = []
-    for size in (16, 24, 32, 48, 64, 128, 256):
-        image = QImage(size, size, QImage.Format.Format_ARGB32)
-        image.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(image)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        renderer.render(painter)
-        painter.end()
-        path = OUT / f"simpledislexic-{size}.png"
-        image.save(str(path))
-        pngs.append(path)
-    del app
-
     try:
         from PIL import Image
     except ImportError:
         print("Pillow not installed: skipping .ico (only needed on Windows)")
     else:
-        big = Image.open(pngs[-1])
-        big.save(OUT / "simpledislexic.ico",
-                 sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+        drawn = [Image.open(ICONS / f"app-{size}.png").convert("RGBA") for size in ICON_SIZES]
+        drawn[-1].save(OUT / "simpledislexic.ico", sizes=[im.size for im in drawn],
+                       append_images=drawn[:-1])
 
     v = version()
     nums = (v.split(".") + ["0"] * 4)[:4]

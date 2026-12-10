@@ -25,14 +25,21 @@ contents:
     file_info: { mode: 0755 }
   - src: packaging/linux/simpledislexic.desktop
     dst: /usr/share/applications/simpledislexic.desktop
-  - src: simpledislexic/data/icons/app.svg
-    dst: /usr/share/icons/hicolor/scalable/apps/simpledislexic.svg
-  - src: build/icons/simpledislexic-256.png
-    dst: /usr/share/icons/hicolor/256x256/apps/simpledislexic.png
-  - src: build/icons/simpledislexic-64.png
-    dst: /usr/share/icons/hicolor/64x64/apps/simpledislexic.png
-  - src: build/icons/simpledislexic-48.png
+  # The app icon, drawn by hand at each size.
+  - src: simpledislexic/data/icons/app-16.png
+    dst: /usr/share/icons/hicolor/16x16/apps/simpledislexic.png
+  - src: simpledislexic/data/icons/app-24.png
+    dst: /usr/share/icons/hicolor/24x24/apps/simpledislexic.png
+  - src: simpledislexic/data/icons/app-32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/simpledislexic.png
+  - src: simpledislexic/data/icons/app-48.png
     dst: /usr/share/icons/hicolor/48x48/apps/simpledislexic.png
+  - src: simpledislexic/data/icons/app-64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/simpledislexic.png
+  - src: simpledislexic/data/icons/app-128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/simpledislexic.png
+  - src: simpledislexic/data/icons/app-256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/simpledislexic.png
   - src: LICENSE
     dst: /usr/share/doc/simpledislexic/LICENSE
   - src: NOTICE.md

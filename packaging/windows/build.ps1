@@ -20,9 +20,7 @@ $py = "build\venv-win\Scripts\python.exe"
 & $py -m pip install --quiet -r requirements.txt "pyinstaller>=6.10" pillow; Check "pip install"
 
 $version = (& $py packaging\prepare.py version).Trim(); Check "version"
-$env:QT_QPA_PLATFORM = "offscreen"
 & $py packaging\prepare.py icons; Check "icons"
-Remove-Item Env:QT_QPA_PLATFORM
 
 if (Test-Path build\pyinstaller) { Remove-Item -Recurse -Force build\pyinstaller }
 & $py -m PyInstaller --noconfirm --clean --log-level WARN `

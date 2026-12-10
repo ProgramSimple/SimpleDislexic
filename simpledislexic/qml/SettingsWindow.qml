@@ -672,7 +672,10 @@ Window {
                 Card {
                     RowLayout {
                         spacing: Theme.px(12)
-                        Image { source: Theme.icon("app"); sourceSize: Qt.size(Theme.px(48), Theme.px(48)) }
+                        Image {
+                            source: Theme.appIcon(Theme.px(48) * Screen.devicePixelRatio)
+                            sourceSize: Qt.size(Theme.px(48), Theme.px(48))
+                        }
                         ColumnLayout {
                             Body { text: "SimpleDislexic " + Backend.version; font.bold: true }
                             Hint { text: "A free, open-source word predictor. No account, no tracking - it works offline." }
