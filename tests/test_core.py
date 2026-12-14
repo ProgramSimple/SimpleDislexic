@@ -29,6 +29,10 @@ def test_settings_defaults_and_roundtrip(tmp_path):
     ("animations", "yes", True),
     ("exam_mode", 1, False),  # ints are not booleans
     ("window_width", 10.7, 260),
+    ("update_last_check", -5, 0),
+    ("slider_locks", ["font_size", "read_rate"], ["font_size", "read_rate"]),
+    ("slider_locks", "font_size", []),
+    ("slider_locks", ["font_size", 3, "font_size", "nope"], ["font_size"]),
 ])
 def test_settings_validation(tmp_path, key, value, expected):
     s = Settings(tmp_path / "s.json")

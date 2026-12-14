@@ -107,3 +107,13 @@ def test_stop_stops_both(speech):
     speech.say("hello")
     speech.stop()
     assert speech._natural.stopped >= 1 and speech._tts.stopped >= 1
+
+
+@pytest.mark.parametrize("lang,sentence", [
+    ("en", "This is how words will sound."),
+    ("fr", "Voici comment les mots vont sonner."),
+    ("es", "Así es como sonarán las palabras."),
+    ("xx", "This is how words will sound."),  # a language without its own sample
+])
+def test_sample_sentence_is_in_the_voice_language(lang, sentence):
+    assert tts.sample_sentence(lang) == sentence

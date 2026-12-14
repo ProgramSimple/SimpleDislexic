@@ -14,7 +14,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Text {
-            text: Backend.similarMode ? "Similar words" : (Backend.fragment !== "" ? "Suggestions" : "Next word")
+            text: Backend.similarMode ? qsTr("Similar words") : (Backend.fragment !== "" ? qsTr("Suggestions") : qsTr("Next word"))
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallSize
             font.bold: true
@@ -25,7 +25,7 @@ ColumnLayout {
         IconButton {
             id: moreButton
             iconName: "more"
-            tip: "More actions"
+            tip: qsTr("More actions")
             implicitWidth: Theme.px(28)
             implicitHeight: Theme.px(28)
         }
@@ -34,8 +34,8 @@ ColumnLayout {
     Text {
         visible: list.count === 0
         text: Backend.languageBusy ? Backend.languageMessage
-              : (Backend.similarMode ? "No similar words found."
-                                     : "Start typing - word ideas will appear here.")
+              : (Backend.similarMode ? qsTr("No similar words found.")
+                                     : qsTr("Start typing - word ideas will appear here."))
         font.family: Theme.fontFamily
         font.pixelSize: Theme.smallSize
         color: Theme.subtext
@@ -101,14 +101,14 @@ ColumnLayout {
                 IconButton {
                     iconName: row.modelData.favorite ? "star-filled" : "star"
                     tint: row.modelData.favorite ? Theme.highlight : Theme.subtext
-                    tip: row.modelData.favorite ? "Remove from favourites" : "Add to favourites"
+                    tip: row.modelData.favorite ? qsTr("Remove from favourites") : qsTr("Add to favourites")
                     implicitWidth: Theme.px(28); implicitHeight: Theme.px(28)
                     visible: row.hovered || row.modelData.favorite
                     onClicked: Backend.setFavorite(row.modelData.word, !row.modelData.favorite)
                 }
                 IconButton {
                     iconName: "volume"
-                    tip: "Read this word aloud"
+                    tip: qsTr("Read this word aloud")
                     implicitWidth: Theme.px(28); implicitHeight: Theme.px(28)
                     visible: Speech.available
                     onClicked: Backend.speak(row.modelData.word)

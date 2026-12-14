@@ -33,8 +33,18 @@ Qt (PySide6 / Qt Quick) for **Windows 11, Debian/Ubuntu and Fedora**.
 - **Themes**: follows the OS light/dark mode and accent colour, or light, dark,
   custom colours; any font (Lexend, OpenDyslexic…), text size, interface size,
   extra letter spacing, animation speed or animations off.
+- **App language**: the app itself in English, French or Spanish (*Settings →
+  Appearance*); "System" follows the computer's language. It switches at once,
+  and is separate from the language you write in.
+- **Easy settings**: a search box (Ctrl+F) that finds any setting, even with
+  spelling mistakes, and jumps to it. Every slider shows its value (click the
+  value to type an exact one), and its padlock freezes it so it is not moved
+  by accident.
 - **First-time setup** that recommends a device tier from your hardware.
-- **Never forces updates** — "Check for updates" in the ⋮ menu only.
+- **Never forces updates.** It tells you when a new version is out, with one
+  system notification per version: it asks GitHub once a day, and that can be
+  turned off in *Settings → About*. "Check for updates" in the ⋮ menu checks
+  straight away; the answer is a system notification too.
 
 ## Run it from source
 
@@ -101,7 +111,7 @@ turned off without a password.
 ```bash
 pip install -e ".[dev]"         # add ",voice" for natural voices (Python 3.12-3.14 for now:
                                 # Piper needs onnxruntime, which has no 3.15 wheels yet)
-pytest                          # 158 tests: predictor, settings, AI policy, exam lock, voices, network, real QML UI (offscreen)
+pytest                          # 201 tests: predictor, settings, AI policy, exam lock, voices, network, translations, real QML UI (offscreen)
 ```
 
 ### Project layout
@@ -114,15 +124,31 @@ simpledislexic/
   predictor/          lexicon, dyslexia-aware fuzzy matching, ranking engine, personal dictionary
   ai/                 Ollama client, prompts, tier/exam policy
   textinput/          system-wide typing (pynput hooks + pure tracker), Wayland detection
+  i18n.py             app language: qsTr()/tr() text, translations in data/i18n/*.json
   langpacks.py        verified language-pack downloads
-  updates.py          manual GitHub release check
+  updates.py          GitHub release check (by hand, or daily when allowed)
   tts.py, notify.py   read aloud (natural or system voice), system notifications
   voices.py           natural-voice downloads (pinned in data/voices.json)
   natural_voice.py    Piper synthesis, sentence by sentence, played with QtMultimedia
   qml/                Main bar, Settings, First-run wizard, components (iPhone-style switch…)
-  data/               bundled English lexicon, pinned pack checksums, icons
+  data/               bundled English lexicon, pinned pack checksums, icons, translations
 tools/build_lexicon.py  rebuilds word lists from wordfreq + Hunspell (+ misspelling lists)
 ```
+
+### Translating the app
+
+Write text in English: `qsTr("…")` in QML, `tr("…")` in Python, and `N_("…")`
+for Python text that is defined in one place and shown in another (it is then
+shown with `tr(text)`). Join values in with placeholders, never by gluing
+pieces together: `qsTr("Download (%1 MB)").arg(size)`,
+`tr("Version {version} is available.", version=v)`.
+
+Each language is a JSON file in `simpledislexic/data/i18n/` that maps the
+English text to its translation. `tests/test_i18n.py` fails, listing the text,
+until every text has a translation and every placeholder is kept. To add a
+language, add its code to `APP_LANGUAGES` (core/settings.py) and `LANGUAGES`
+(i18n.py), add its JSON file, and add it to *App language* in
+`SettingsWindow.qml`.
 
 ### Rebuilding word lists
 
@@ -161,7 +187,7 @@ suggested after four exactly-typed letters and never as a "did you mean".
    `data/voices.json`. Only add voices whose whole training chain is openly
    licensed (see Piper's `docs/COMMERCIAL_USE.md`) and credit them in NOTICE.md.
 4. App releases are normal GitHub releases tagged `vX.Y.Z`; "Check for updates"
-   compares against the latest one and opens its page.
+   and the daily check compare against the latest one and open its page.
 
 ### Installers
 

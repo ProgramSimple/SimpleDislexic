@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import ".."
 
 Text {
+    objectName: "pageTitle"
     font.family: Theme.fontFamily
     font.pixelSize: Theme.titleSize
     font.bold: true

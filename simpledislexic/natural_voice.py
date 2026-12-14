@@ -14,6 +14,8 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 
+from simpledislexic.i18n import tr
+
 log = logging.getLogger(__name__)
 
 SENTENCE_PAUSE_S = 0.25
@@ -145,7 +147,7 @@ class AudioPlayer(QObject):
 
         device = QMediaDevices.defaultAudioOutput()
         if device.isNull():
-            self.failed.emit("No sound output device was found.")
+            self.failed.emit(tr("No sound output device was found."))
             return False
         fmt = audio_format(sample_rate, 1)
         self._convert, self._out_rate, self._channels = False, sample_rate, 1
@@ -153,7 +155,7 @@ class AudioPlayer(QObject):
             preferred = device.preferredFormat()
             fmt = audio_format(preferred.sampleRate(), 1 if preferred.channelCount() == 1 else 2)
             if not device.isFormatSupported(fmt):
-                self.failed.emit("The sound output does not support 16-bit audio.")
+                self.failed.emit(tr("The sound output does not support 16-bit audio."))
                 return False
             self._convert = True
             self._out_rate, self._channels = fmt.sampleRate(), fmt.channelCount()
@@ -174,7 +176,7 @@ class AudioPlayer(QObject):
         if error not in ("NoError", "UnderrunError"):
             log.warning("Audio output error: %s", error)
             self.stop()
-            self.failed.emit("The sound output stopped working.")
+            self.failed.emit(tr("The sound output stopped working."))
             return
         free = self._sink.bytesFree()
         if free > 0 and self._queue.size:
@@ -285,7 +287,7 @@ class NaturalVoice(QObject):
 
     def _on_error(self, gen: int, message: str) -> None:
         if gen == self._gen:
-            self.failed.emit(f"The natural voice could not be used ({message}).")
+            self.failed.emit(tr("The natural voice could not be used ({error}).", error=message))
 
     def _on_player_failed(self, message: str) -> None:
         self.failed.emit(message)

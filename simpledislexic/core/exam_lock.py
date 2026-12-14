@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 from simpledislexic.core.settings import Settings
+from simpledislexic.i18n import tr
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ class ExamLock:
         """Store a new password. Raises ValueError if it is too short, OSError if it can't be saved."""
         normal = unicodedata.normalize("NFC", password)
         if len(normal) < MIN_LENGTH or not normal.strip():
-            raise ValueError(f"Use at least {MIN_LENGTH} characters.")
+            raise ValueError(tr("Use at least {count} characters.", count=MIN_LENGTH))
         salt = os.urandom(16)
         data = {"v": 1, "iterations": ITERATIONS, "salt": salt.hex(),
                 "hash": _hash(password, salt, ITERATIONS).hex()}

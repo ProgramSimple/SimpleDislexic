@@ -20,16 +20,26 @@ def pump(ms=250):
 def ui(tmp_path_factory):
     home = tmp_path_factory.mktemp("home")
     os.environ["SIMPLEDISLEXIC_HOME"] = str(home)
+    os.environ["LANGUAGE"] = os.environ["LC_ALL"] = "C"  # "System" app language = English
     import simpledislexic.app as appmod
+    from simpledislexic import updates
     notes = []
     appmod.notify = lambda tray, title, msg: notes.append(msg) or True
+    real_check = updates.check
+
+    def offline_check(*_a, **_k):  # never reach GitHub from the tests
+        raise updates.UpdateError("offline (tests)")
+
+    updates.check = offline_check
     messages = []
     qInstallMessageHandler(lambda mode, ctx, msg: messages.append(msg))
     ctx = appmod.create_app(["test"])
+    ctx.backend._update_timer.stop()  # the tests start the daily update check themselves
     pump(500)
     yield ctx, messages, notes
     ctx.backend.shutdown()
     qInstallMessageHandler(None)
+    updates.check = real_check
 
 
 def qml_errors(messages):
@@ -457,3 +467,345 @@ def test_setting_changes_reach_backend(ui, tmp_path):
             break
     assert ctx.backend._predictor.language == "en"
     (langpacks.install_dir() / "xx.tsv.gz").unlink()
+
+
+# --------------------------------------------------------------------------- updates
+def _fake_check(info=None, error=None, calls=None):
+    from simpledislexic import updates
+
+    def check(*_a, **_k):
+        if calls is not None:
+            calls.append(1)
+        if error:
+            raise updates.UpdateError(error)
+        return info
+    return check
+
+
+def _info(available, latest="9.9.9"):
+    from simpledislexic import updates
+    return updates.UpdateInfo(available, latest, "https://github.com/x/y/releases/tag/v" + latest, "")
+
+
+def _settle_updates(backend):
+    for _ in range(40):
+        pump(50)
+        if backend.updateState != "checking" and not backend._auto_checking:
+            return
+
+
+def test_manual_update_check_notifies_when_up_to_date(ui, monkeypatch):
+    ctx, messages, notes = ui
+    from simpledislexic import config, updates
+    monkeypatch.setattr(updates, "check", _fake_check(_info(False, config.VERSION)))
+    ctx.backend.checkForUpdates()
+    _settle_updates(ctx.backend)
+    assert notes[-1] == f"You have the latest version ({config.VERSION})."
+    assert ctx.backend.updateState == "idle"  # no in-app dialog as well
+    assert qml_errors(messages) == []
+
+
+def test_manual_update_check_notifies_and_offers_download(ui, monkeypatch):
+    ctx, messages, notes = ui
+    from simpledislexic import updates
+    monkeypatch.setattr(updates, "check", _fake_check(_info(True)))
+    try:
+        ctx.backend.checkForUpdates()
+        _settle_updates(ctx.backend)
+        assert notes[-1] == "Version 9.9.9 is available."
+        assert ctx.backend.updateState == "available"  # the "Download update" dialog
+    finally:
+        ctx.backend.dismissUpdate()
+    assert qml_errors(messages) == []
+
+
+def test_manual_update_check_failure_notifies(ui, monkeypatch):
+    ctx, _, notes = ui
+    from simpledislexic import updates
+    monkeypatch.setattr(updates, "check", _fake_check(error="No internet"))
+    ctx.backend.checkForUpdates()
+    _settle_updates(ctx.backend)
+    assert notes[-1] == "No internet"
+    assert ctx.backend.updateState == "idle"
+
+
+def test_manual_update_check_uses_a_dialog_without_notifications(ui, monkeypatch):
+    ctx, _, _ = ui
+    import simpledislexic.app as appmod
+    from simpledislexic import config, updates
+    monkeypatch.setattr(updates, "check", _fake_check(_info(False, config.VERSION)))
+    monkeypatch.setattr(appmod, "notify", lambda *_a: False)
+    from PySide6.QtCore import QMetaObject, QObject
+    bar = ctx.engine.rootObjects()[0]
+    dialog = bar.findChild(QObject, "infoDialog")
+    try:
+        ctx.backend.checkForUpdates()
+        _settle_updates(ctx.backend)
+        pump(400)  # the dialog's opening animation
+        assert dialog.property("visible") is True
+        assert dialog.property("title") == "No updates"
+        assert dialog.property("message") == "You have the latest version (%s)." % config.VERSION
+    finally:
+        QMetaObject.invokeMethod(dialog, "close")
+
+
+def _auto_check(ctx, monkeypatch, info, **settings):
+    from simpledislexic import updates
+    calls = []
+    monkeypatch.setattr(updates, "check", _fake_check(info, calls=calls))
+    for key, value in {"update_notify": True, "update_last_check": 0,
+                       "update_announced": "", **settings}.items():
+        ctx.settings.apply(key, value)
+    ctx.backend.auto_check_updates()
+    _settle_updates(ctx.backend)
+    return calls
+
+
+def test_auto_update_check_announces_a_new_version_once(ui, monkeypatch):
+    ctx, _, notes = ui
+    before = len(notes)
+    assert _auto_check(ctx, monkeypatch, _info(True)) == [1]
+    assert len(notes) == before + 1 and notes[-1].startswith("SimpleDislexic 9.9.9 is available.")
+    assert ctx.settings.value("update_announced") == "9.9.9"
+    assert ctx.settings.value("update_last_check") > 0
+    assert ctx.backend.updateState == "idle"  # no dialog: just the notification
+    # a day later the same version is not announced again
+    assert _auto_check(ctx, monkeypatch, _info(True), update_announced="9.9.9") == [1]
+    assert len(notes) == before + 1
+
+
+def test_auto_update_check_is_quiet_when_up_to_date(ui, monkeypatch):
+    ctx, _, notes = ui
+    before = len(notes)
+    assert _auto_check(ctx, monkeypatch, _info(False, "0.0.1")) == [1]
+    assert len(notes) == before
+
+
+def test_auto_update_check_can_be_turned_off(ui, monkeypatch):
+    ctx, _, notes = ui
+    before = len(notes)
+    try:
+        assert _auto_check(ctx, monkeypatch, _info(True), update_notify=False) == []
+    finally:
+        ctx.settings.apply("update_notify", True)
+    assert len(notes) == before
+
+
+def test_auto_update_check_runs_at_most_once_a_day(ui, monkeypatch):
+    import time
+    ctx, _, _ = ui
+    recent = int(time.time()) - 3600
+    assert _auto_check(ctx, monkeypatch, _info(True), update_last_check=recent) == []
+
+
+# --------------------------------------------------------------------------- sliders
+def _find(sw, name):
+    return next(i for i in _items(sw.contentItem()) if i.objectName() == name)
+
+
+def test_sliders_show_their_value(ui):
+    ctx, messages, _ = ui
+    sw = _settings_window(ctx)
+    sw.setProperty("page", 0)  # Appearance
+    ctx.settings.apply("font_size", 18)
+    ctx.settings.apply("ui_scale", 1.25)
+    ctx.settings.apply("animation_speed", 0.5)  # animations take half as long: twice as fast
+    pump(100)
+    assert _find(sw, "sliderValue-font_size").property("text") == "18 px"
+    assert _find(sw, "sliderValue-ui_scale").property("text") == "125%"
+    assert _find(sw, "sliderValue-animation_speed").property("text") == "200%"
+    sw.setProperty("page", 3)  # Read aloud
+    ctx.settings.apply("read_rate", -1.0)  # half speed
+    pump(100)
+    assert _find(sw, "sliderValue-read_rate").property("text") == "50%"
+    for key, value in (("font_size", 15), ("ui_scale", 1.0), ("animation_speed", 1.0),
+                       ("read_rate", 0.0)):
+        ctx.settings.apply(key, value)
+    assert qml_errors(messages) == []
+
+
+def test_slider_padlock_freezes_the_slider(ui):
+    ctx, messages, _ = ui
+    sw = _settings_window(ctx)
+    sw.setProperty("page", 0)  # Appearance
+    pump(100)
+    slider = _find(sw, "slider-font_size")
+    try:
+        assert slider.property("enabled") is True
+        _click(sw, "sliderLock-font_size")
+        pump(100)
+        assert ctx.settings.value("slider_locks") == ["font_size"]
+        assert slider.property("enabled") is False
+        _click(sw, "sliderLock-font_size")
+        pump(100)
+        assert ctx.settings.value("slider_locks") == []
+        assert slider.property("enabled") is True
+    finally:
+        ctx.settings.apply("slider_locks", [])
+    assert qml_errors(messages) == []
+
+
+# --------------------------------------------------------------------------- settings search
+def _search(sw, text):
+    _find(sw, "settingsSearch").setProperty("text", text)
+    pump(100)
+    r = sw.property("searchResults")
+    r = r.toVariant() if hasattr(r, "toVariant") else r
+    return [(x["title"], int(x["page"])) for x in r]
+
+
+def test_settings_search_finds_settings_on_every_page(ui):
+    ctx, messages, _ = ui
+    sw = _settings_window(ctx)
+    try:
+        assert ("Reading speed", 3) in _search(sw, "reading speed")
+        assert ("Tell me when an update is available", 6) in _search(sw, "update")
+        assert ("Favourite words", 2) in _search(sw, "favourite")
+        assert _search(sw, "speed") == [("Animation speed", 0), ("Reading speed", 3)]
+        assert _search(sw, "zzqx") == []
+        assert _find(sw, "settingsSearchEmpty").property("visible") is True
+    finally:
+        _search(sw, "")
+    assert qml_errors(messages) == []
+
+
+def test_settings_search_forgives_spelling_mistakes(ui):
+    ctx, _, _ = ui
+    sw = _settings_window(ctx)
+    try:
+        assert ("Reading speed", 3) in _search(sw, "raeding sped")
+        assert ("Theme", 0) in _search(sw, "THEME")
+    finally:
+        _search(sw, "")
+
+
+def test_settings_search_result_opens_its_page(ui):
+    from PySide6.QtCore import QMetaObject, Q_ARG
+    ctx, messages, _ = ui
+    sw = _settings_window(ctx)
+    sw.setProperty("page", 0)
+    try:
+        results = _search(sw, "read a word when I select it")
+        assert results == [("Read a word when I select it", 3)]
+        QMetaObject.invokeMethod(sw, "openSearchResult", Q_ARG("QVariant", 0))
+        pump(300)
+        assert sw.property("page") == 3
+        assert _find(sw, "searchFlash-3").property("opacity") > 0  # the setting lights up
+        assert _find(sw, "navList").property("visible") is False  # results stay listed
+    finally:
+        _search(sw, "")
+    assert _find(sw, "navList").property("visible") is True
+    assert qml_errors(messages) == []
+
+
+# --------------------------------------------------------------------------- app language
+def test_app_language_changes_the_whole_app_at_once(ui):
+    ctx, messages, _ = ui
+    sw = _settings_window(ctx)
+    sw.setProperty("page", 0)
+    pump(100)
+
+    def page_title():
+        return [i.property("text") for i in _items(sw.contentItem())
+                if i.objectName() == "pageTitle" and i.property("visible")][0]
+
+    try:
+        assert page_title() == "Appearance"
+        ctx.settings.apply("app_language", "fr")
+        pump(200)
+        assert page_title() == "Apparence"
+        assert ctx.backend.aiWarning.startswith("Le mode IA")
+        assert ("Thème", 0) in _search(sw, "theme")
+        ctx.settings.apply("app_language", "es")
+        pump(200)
+        assert page_title() == "Apariencia"
+    finally:
+        ctx.settings.apply("app_language", "system")  # English in the tests
+        _search(sw, "")
+        pump(200)
+    assert page_title() == "Appearance"
+    assert qml_errors(messages) == []
+
+
+def _type_value(sw, key, text, finish="editingFinished"):
+    """Click the value beside a slider, type *text*, then press Enter (or Escape)."""
+    from PySide6.QtCore import QMetaObject
+    field = _find(sw, "sliderValue-" + key)
+    QMetaObject.invokeMethod(field, "forceActiveFocus")
+    pump(50)
+    shown = field.property("text")
+    field.setProperty("text", text)
+    if finish == "escape":
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        QTest.keyClick(sw, Qt.Key.Key_Escape)
+    else:
+        QMetaObject.invokeMethod(field, finish)
+    pump(100)
+    return shown, field.property("text")
+
+
+def test_slider_value_can_be_typed(ui):
+    ctx, messages, _ = ui
+    sw = _settings_window(ctx)
+    sw.setProperty("page", 0)  # Appearance
+    pump(100)
+    try:
+        assert _type_value(sw, "font_size", "20") == ("15", "20 px")  # the bare number to edit
+        assert ctx.settings.value("font_size") == 20
+        _type_value(sw, "ui_scale", "150 %")
+        assert ctx.settings.value("ui_scale") == 1.5
+        _type_value(sw, "ui_scale", "1,23")  # a decimal comma; snapped to the slider's steps
+        assert ctx.settings.value("ui_scale") == 0.75  # 1.23 % is below the range: smallest
+        _type_value(sw, "ui_scale", "123,4")
+        assert ctx.settings.value("ui_scale") == 1.25
+        _type_value(sw, "animation_speed", "200")  # twice as fast
+        assert ctx.settings.value("animation_speed") == 0.5
+        _type_value(sw, "font_size", "99")  # above the range: largest
+        assert ctx.settings.value("font_size") == 32
+        assert _type_value(sw, "font_size", "big")[1] == "32 px"  # not a number: unchanged
+        assert ctx.settings.value("font_size") == 32
+        assert _type_value(sw, "font_size", "12", finish="escape")[1] == "32 px"  # Escape: unchanged
+        assert ctx.settings.value("font_size") == 32
+        sw.setProperty("page", 3)  # Read aloud
+        pump(100)
+        _type_value(sw, "read_rate", "50")  # half speed
+        assert ctx.settings.value("read_rate") == -1.0
+    finally:
+        for key, value in (("font_size", 15), ("ui_scale", 1.0), ("animation_speed", 1.0),
+                           ("read_rate", 0.0)):
+            ctx.settings.apply(key, value)
+    assert qml_errors(messages) == []
+
+
+def test_locked_slider_value_cannot_be_typed(ui):
+    ctx, _, _ = ui
+    sw = _settings_window(ctx)
+    sw.setProperty("page", 0)
+    ctx.settings.apply("slider_locks", ["font_size"])
+    pump(100)
+    try:
+        assert _find(sw, "sliderValue-font_size").property("enabled") is False
+    finally:
+        ctx.settings.apply("slider_locks", [])
+
+
+# --------------------------------------------------------------------------- test voice
+def test_test_voice_speaks_the_language_you_write_in(ui, monkeypatch):
+    """The voice follows the writing language, so its sample must too, whatever
+    the app language is (a French voice reading English sounds wrong)."""
+    ctx, _, _ = ui
+    from simpledislexic import tts
+    said = []
+    monkeypatch.setattr(ctx.backend.speech, "say", said.append)
+    try:
+        ctx.backend._raw.set("language", "fr")  # the French voice, without reloading words
+        ctx.backend.testVoice()
+        ctx.settings.apply("app_language", "es")
+        ctx.backend.testVoice()
+        ctx.backend._raw.set("language", "en")
+        ctx.backend.testVoice()
+    finally:
+        ctx.backend._raw.set("language", "en")
+        ctx.settings.apply("app_language", "system")
+    assert said == [tts.sample_sentence("fr"), tts.sample_sentence("fr"), tts.sample_sentence("en")]

@@ -87,7 +87,7 @@ ApplicationWindow {
         function onUpdateStateChanged() {
             if (Backend.updateState === "available") updateDialog.open()
             else if (Backend.updateState === "current" || Backend.updateState === "error") {
-                infoDialog.title = Backend.updateState === "current" ? "No updates" : "Update check failed"
+                infoDialog.title = Backend.updateState === "current" ? qsTr("No updates") : qsTr("Update check failed")
                 infoDialog.message = Backend.updateMessage
                 infoDialog.open()
                 Backend.dismissUpdate()
@@ -288,14 +288,14 @@ ApplicationWindow {
                     }
                     MouseArea { anchors.fill: parent; onClicked: bar.openSettings() }
                 }
-                IconButton { iconName: "settings"; tip: "Settings (Ctrl+,)"; onClicked: bar.openSettings() }
+                IconButton { iconName: "settings"; tip: qsTr("Settings (Ctrl+,)"); onClicked: bar.openSettings() }
                 IconButton {
-                    iconName: "minus"; tip: "Hide (find me in the tray)"
+                    iconName: "minus"; tip: qsTr("Hide (find me in the tray)")
                     visible: Backend.hasTray
                     onClicked: bar.hide()
                 }
                 IconButton {
-                    iconName: "close"; tip: Backend.hasTray ? "Close to tray" : "Quit"
+                    iconName: "close"; tip: Backend.hasTray ? qsTr("Close to tray") : qsTr("Quit")
                     onClicked: bar.close()
                 }
             }
@@ -340,7 +340,7 @@ ApplicationWindow {
                                 wrapMode: TextEdit.Wrap
                                 selectByMouse: true
                                 persistentSelection: true
-                                placeholderText: "Type here…  Tab or Ctrl+1-9 picks a word"
+                                placeholderText: qsTr("Type here…  Tab or Ctrl+1-9 picks a word")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSize + Theme.px(1)
                                 font.letterSpacing: Theme.letterSpacing
@@ -350,7 +350,7 @@ ApplicationWindow {
                                 selectedTextColor: Theme.onAccent
                                 background: null
                                 focus: true
-                                Accessible.name: "Writing box"
+                                Accessible.name: qsTr("Writing box")
                                 onTextChanged: Qt.callLater(bar.refresh)
                                 onCursorPositionChanged: Qt.callLater(bar.refresh)
                                 onSelectedTextChanged: Qt.callLater(bar.refresh)
@@ -370,23 +370,24 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: Theme.px(2)
                         IconButton {
-                            iconName: "volume"; tip: "Read aloud"
+                            iconName: "volume"; tip: qsTr("Read aloud")
                             visible: Speech.available
                             onClicked: Backend.speak(editor.selectedText !== "" ? editor.selectedText : editor.text)
                         }
                         IconButton {
-                            iconName: "copy"; tip: "Copy all text"
+                            iconName: "copy"; tip: qsTr("Copy all text")
                             enabled: editor.text !== ""
                             onClicked: Backend.copyText(editor.text)
                         }
                         IconButton {
-                            iconName: "trash"; tip: "Clear"
+                            iconName: "trash"; tip: qsTr("Clear")
                             enabled: editor.text !== ""
                             onClicked: clearDialog.open()
                         }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: editor.text.trim() === "" ? "" : editor.text.trim().split(/\s+/).length + " words"
+                            readonly property int count: editor.text.trim() === "" ? 0 : editor.text.trim().split(/\s+/).length
+                            text: count === 0 ? "" : count === 1 ? qsTr("1 word") : qsTr("%1 words").arg(count)
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.smallSize
                             color: Theme.subtext
@@ -395,7 +396,7 @@ ApplicationWindow {
 
                     Text {
                         visible: Backend.systemWideActive
-                        text: "Type in any app. Click a word to insert it."
+                        text: qsTr("Type in any app. Click a word to insert it.")
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.smallSize
                         color: Theme.subtext
@@ -428,14 +429,14 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.px(18)
                 Text {
-                    text: "EXAM MODE"
+                    text: qsTr("EXAM MODE")
                     visible: Settings.exam_mode
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.smallSize
                     font.bold: true
                     font.letterSpacing: 1
                     color: Theme.exam
-                    Accessible.name: "Exam mode is on"
+                    Accessible.name: qsTr("Exam mode is on")
                 }
                 Text {
                     id: toast
@@ -477,65 +478,66 @@ ApplicationWindow {
     // ------------------------------------------------------------ menus & dialogs
     Menu {
         id: moreMenu
-        MenuItem { text: "Open settings"; onTriggered: bar.openSettings() }
+        MenuItem { text: qsTr("Open settings"); onTriggered: bar.openSettings() }
         MenuSeparator { visible: Settings.device_tier !== "low" }
         MenuItem {
-            text: "Improve sentence (AI)"
+            text: qsTr("Improve sentence (AI)")
             visible: Settings.device_tier !== "low" && bar.writingBox
             height: visible ? implicitHeight : 0
             onTriggered: bar.aiAction("improve")
         }
         MenuItem {
-            text: "Define word (AI)"
+            text: qsTr("Define word (AI)")
             visible: Settings.device_tier !== "low" && bar.writingBox
             height: visible ? implicitHeight : 0
             onTriggered: bar.aiAction("define")
         }
         MenuItem {
-            text: "Translate word (AI)"
+            text: qsTr("Translate word (AI)")
             visible: Settings.device_tier !== "low" && bar.writingBox
             height: visible ? implicitHeight : 0
             onTriggered: bar.aiAction("translate")
         }
         MenuSeparator {}
         MenuItem {
-            text: "Read aloud"
+            text: qsTr("Read aloud")
             visible: Speech.available && bar.writingBox
             height: visible ? implicitHeight : 0
             onTriggered: Backend.speak(editor.selectedText !== "" ? editor.selectedText : editor.text)
         }
         MenuItem {
-            text: "Add “" + bar.currentWord() + "” to my words"
+            text: qsTr("Add “%1” to my words").arg(bar.currentWord())
             visible: bar.writingBox && bar.currentWord() !== "" && /^[^\d\s.,!?;:]+$/.test(bar.currentWord())
             height: visible ? implicitHeight : 0
             onTriggered: {
-                if (Backend.addCustomWord(bar.currentWord())) toast.show("Added to your words.")
+                if (Backend.addCustomWord(bar.currentWord())) toast.show(qsTr("Added to your words."))
             }
         }
-        MenuItem { text: "Check for updates"; onTriggered: Backend.checkForUpdates() }
+        MenuItem { text: qsTr("Check for updates"); onTriggered: Backend.checkForUpdates() }
         MenuSeparator {}
-        MenuItem { text: "Quit SimpleDislexic"; onTriggered: Backend.quit() }
+        MenuItem { text: qsTr("Quit SimpleDislexic"); onTriggered: Backend.quit() }
     }
 
     ConfirmDialog {
         id: clearDialog
-        title: "Clear the writing box?"
-        message: "Everything you typed will be removed. Copy it first if you need it."
-        confirmText: "Clear"
+        title: qsTr("Clear the writing box?")
+        message: qsTr("Everything you typed will be removed. Copy it first if you need it.")
+        confirmText: qsTr("Clear")
         onConfirmed: { editor.clear(); editor.forceActiveFocus() }
     }
     ConfirmDialog {
         id: updateDialog
-        title: "Update available"
-        message: "SimpleDislexic " + Backend.updateVersion + " is available. You are using " + Backend.version + "."
-        confirmText: "Download update"
-        cancelText: "Cancel"
+        title: qsTr("Update available")
+        message: qsTr("SimpleDislexic %1 is available. You are using %2.").arg(Backend.updateVersion).arg(Backend.version)
+        confirmText: qsTr("Download update")
+        cancelText: qsTr("Cancel")
         onConfirmed: Backend.downloadUpdate()
         onCancelled: Backend.dismissUpdate()
     }
     ConfirmDialog {
         id: infoDialog
-        confirmText: "OK"
+        objectName: "infoDialog"
+        confirmText: qsTr("OK")
         cancelText: ""
     }
 

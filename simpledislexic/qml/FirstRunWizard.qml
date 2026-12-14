@@ -8,7 +8,7 @@ import "components"
 // First-time setup: device power -> theme -> language -> AI -> done.
 Window {
     id: wiz
-    title: "Welcome to SimpleDislexic"
+    title: qsTr("Welcome to SimpleDislexic")
     transientParent: null  // the word bar is hidden during setup
     width: Theme.px(560)
     height: Theme.px(520)
@@ -89,7 +89,7 @@ Window {
                     Text {
                         id: recText
                         anchors.centerIn: parent
-                        text: "Recommended"
+                        text: qsTr("Recommended")
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.smallSize
                         color: Theme.onAccent
@@ -139,24 +139,24 @@ Window {
             // device
             ColumnLayout {
                 spacing: Theme.px(10)
-                SectionTitle { text: "How powerful is this computer?" }
+                SectionTitle { text: qsTr("How powerful is this computer?") }
                 Text {
-                    text: "We checked: " + Backend.deviceSummary + ". This turns heavy features on or off so the app stays smooth."
+                    text: qsTr("We checked: %1. This turns heavy features on or off so the app stays smooth.").arg(Backend.deviceSummary)
                     font.family: Theme.fontFamily; font.pixelSize: Theme.smallSize; color: Theme.subtext
                     wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
                 Choice {
-                    title: "Low end"; detail: "Older or school laptops. No animations, no AI."
+                    title: qsTr("Low end"); detail: qsTr("Older or school laptops. No animations, no AI.")
                     selected: Settings.device_tier === "low"; recommended: Backend.recommendedTier === "low"
                     onClicked: wiz.applyTier("low")
                 }
                 Choice {
-                    title: "Mid range"; detail: "Most computers. AI can start only when you use it."
+                    title: qsTr("Mid range"); detail: qsTr("Most computers. AI can start only when you use it.")
                     selected: Settings.device_tier === "mid"; recommended: Backend.recommendedTier === "mid"
                     onClicked: wiz.applyTier("mid")
                 }
                 Choice {
-                    title: "High end"; detail: "Fast computers with lots of memory. AI can stay ready."
+                    title: qsTr("High end"); detail: qsTr("Fast computers with lots of memory. AI can stay ready.")
                     selected: Settings.device_tier === "high"; recommended: Backend.recommendedTier === "high"
                     onClicked: wiz.applyTier("high")
                 }
@@ -166,24 +166,24 @@ Window {
             // theme
             ColumnLayout {
                 spacing: Theme.px(10)
-                SectionTitle { text: "Pick a look" }
-                Choice { title: "Match my computer"; detail: "Light or dark, following your system."; selected: Settings.theme === "system"; onClicked: Settings.theme = "system" }
-                Choice { title: "Light"; selected: Settings.theme === "light"; onClicked: Settings.theme = "light" }
-                Choice { title: "Dark"; selected: Settings.theme === "dark"; onClicked: Settings.theme = "dark" }
-                Choice { title: "Custom colours"; detail: "Choose your own colours later in Settings."; selected: Settings.theme === "custom"; onClicked: Settings.theme = "custom" }
+                SectionTitle { text: qsTr("Pick a look") }
+                Choice { title: qsTr("Match my computer"); detail: qsTr("Light or dark, following your system."); selected: Settings.theme === "system"; onClicked: Settings.theme = "system" }
+                Choice { title: qsTr("Light"); selected: Settings.theme === "light"; onClicked: Settings.theme = "light" }
+                Choice { title: qsTr("Dark"); selected: Settings.theme === "dark"; onClicked: Settings.theme = "dark" }
+                Choice { title: qsTr("Custom colours"); detail: qsTr("Choose your own colours later in Settings."); selected: Settings.theme === "custom"; onClicked: Settings.theme = "custom" }
                 Item { Layout.fillHeight: true }
             }
 
             // language
             ColumnLayout {
                 spacing: Theme.px(10)
-                SectionTitle { text: "Which language do you write in?" }
+                SectionTitle { text: qsTr("Which language do you write in?") }
                 Repeater {
                     model: Backend.languages
                     delegate: Choice {
                         required property var modelData
                         title: modelData.name
-                        detail: modelData.installed ? "" : "Downloads once (about 300 KB)."
+                        detail: modelData.installed ? "" : qsTr("Downloads once (about 300 KB).")
                         selected: Settings.language === modelData.code
                         enabled: !Backend.languageBusy
                         onClicked: Backend.chooseLanguage(modelData.code)
@@ -208,20 +208,20 @@ Window {
             // ai
             ColumnLayout {
                 spacing: Theme.px(10)
-                SectionTitle { text: "Use AI helpers?" }
+                SectionTitle { text: qsTr("Use AI helpers?") }
                 Text {
-                    text: "A small AI on this computer can improve sentences, explain words and translate words. Nothing is sent to the internet. It needs the free Ollama app."
+                    text: qsTr("A small AI on this computer can improve sentences, explain words and translate words. Nothing is sent to the internet. It needs the free Ollama app.")
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize; color: Theme.text
                     wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
                 Choice {
-                    title: "No thanks"; detail: "You can turn AI on later in Settings."
+                    title: qsTr("No thanks"); detail: qsTr("You can turn AI on later in Settings.")
                     selected: !wiz.wantsAi; onClicked: wiz.wantsAi = false
                 }
                 Choice {
-                    title: "Yes, use AI"
-                    detail: Settings.device_tier === "high" ? "AI stays ready and turns off when not used for a while."
-                                                             : "AI starts when you use it, then turns off."
+                    title: qsTr("Yes, use AI")
+                    detail: Settings.device_tier === "high" ? qsTr("AI stays ready and turns off when not used for a while.")
+                                                             : qsTr("AI starts when you use it, then turns off.")
                     selected: wiz.wantsAi
                     onClicked: aiWarn.open()
                 }
@@ -231,9 +231,9 @@ Window {
             // done
             ColumnLayout {
                 spacing: Theme.px(12)
-                SectionTitle { text: "You're all set!" }
+                SectionTitle { text: qsTr("You're all set!") }
                 Text {
-                    text: "Start typing in the word bar and pick words from the list - click them, press Tab for the first one, or Ctrl + a number.\n\nSelect a word to see words that look or sound like it.\n\nThere are more options to tweak in Settings (the gear button or the ⋮ menu)."
+                    text: qsTr("Start typing in the word bar and pick words from the list - click them, press Tab for the first one, or Ctrl + a number.\n\nSelect a word to see words that look or sound like it.\n\nThere are more options to tweak in Settings (the gear button or the ⋮ menu).")
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize; color: Theme.text
                     font.letterSpacing: Theme.letterSpacing
                     lineHeight: 1.3
@@ -246,13 +246,13 @@ Window {
         RowLayout {
             Layout.fillWidth: true
             PillButton {
-                text: "Back"
+                text: qsTr("Back")
                 visible: wiz.step > 0
                 onClicked: wiz.step--
             }
             Item { Layout.fillWidth: true }
             PillButton {
-                text: wiz.current === "done" ? "Start" : "Next"
+                text: wiz.current === "done" ? qsTr("Start") : qsTr("Next")
                 primary: true
                 enabled: !Backend.languageBusy
                 onClicked: wiz.current === "done" ? wiz.finish() : wiz.step++
@@ -263,9 +263,9 @@ Window {
     ConfirmDialog {
         id: aiWarn
         warning: true
-        title: "Turn on AI mode?"
+        title: qsTr("Turn on AI mode?")
         message: Backend.aiWarning
-        confirmText: "Turn on"
+        confirmText: qsTr("Turn on")
         onConfirmed: wiz.wantsAi = true
     }
 }

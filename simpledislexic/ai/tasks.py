@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import re
 
+from simpledislexic.i18n import N_
+
+# In English for the prompts; tr() them to show them.
 LANGUAGE_NAMES = {
-    "en": "English", "fr": "French", "es": "Spanish", "de": "German", "ru": "Russian",
-    "ja": "Japanese", "it": "Italian", "pt": "Portuguese", "zh": "Chinese", "ar": "Arabic",
-    "pl": "Polish", "nl": "Dutch", "uk": "Ukrainian", "ko": "Korean", "tr": "Turkish",
+    "en": N_("English"), "fr": N_("French"), "es": N_("Spanish"), "de": N_("German"),
+    "ru": N_("Russian"), "ja": N_("Japanese"), "it": N_("Italian"), "pt": N_("Portuguese"),
+    "zh": N_("Chinese"), "ar": N_("Arabic"), "pl": N_("Polish"), "nl": N_("Dutch"),
+    "uk": N_("Ukrainian"), "ko": N_("Korean"), "tr": N_("Turkish"),
 }
 
 TASKS = ("improve", "define", "translate")

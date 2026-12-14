@@ -10,8 +10,8 @@ Popup {
     id: root
     property string title: ""
     property string message: ""
-    property string confirmText: "Continue"
-    property string cancelText: "Cancel"
+    property string confirmText: qsTr("Continue")
+    property string cancelText: qsTr("Cancel")
     property bool warning: false
     property bool confirmEnabled: true
     property bool closeOnConfirm: true
@@ -46,7 +46,7 @@ Popup {
     contentItem: ColumnLayout {
         spacing: Theme.px(12)
         Text {
-            text: (root.warning ? "⚠  " : "") + root.title
+            text: (root.warning ? "⚠  " : "") + root.title  // no-tr
             visible: root.title !== ""
             font.family: Theme.fontFamily
             font.pixelSize: Theme.titleSize

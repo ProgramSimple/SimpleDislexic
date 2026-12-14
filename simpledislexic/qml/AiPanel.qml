@@ -29,7 +29,7 @@ Rectangle {
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
-            IconButton { iconName: "close"; tip: "Close"; onClicked: Backend.closeAiPanel() }
+            IconButton { iconName: "close"; tip: qsTr("Close"); onClicked: Backend.closeAiPanel() }
         }
 
         BusyIndicator {
@@ -44,8 +44,8 @@ Rectangle {
         }
         Text {
             visible: Backend.aiBusy
-            text: Backend.aiProgress >= 0 ? "Downloading the AI model… " + Math.round(Backend.aiProgress * 100) + "%"
-                                          : "Thinking… (this can take a few seconds)"
+            text: Backend.aiProgress >= 0 ? qsTr("Downloading the AI model… %1%").arg(Math.round(Backend.aiProgress * 100))
+                                          : qsTr("Thinking… (this can take a few seconds)")
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallSize
             color: Theme.subtext
@@ -74,14 +74,14 @@ Rectangle {
 
         PillButton {
             visible: Backend.aiNeedsModel && Backend.aiInstalled
-            text: "Download AI model"
+            text: qsTr("Download AI model")
             primary: true
             Layout.fillWidth: true
             onClicked: Backend.downloadAiModel()
         }
         Text {
             visible: !Backend.aiInstalled && Backend.aiError !== ""
-            text: "<a href='https://ollama.com/download'>Get Ollama (free)</a>"
+            text: qsTr("<a href='https://ollama.com/download'>Get Ollama (free)</a>")
             textFormat: Text.StyledText
             linkColor: Theme.accent
             font.family: Theme.fontFamily
@@ -94,13 +94,13 @@ Rectangle {
             spacing: Theme.px(6)
             visible: Backend.aiText !== "" && !Backend.aiBusy && Backend.aiError === ""
             PillButton {
-                text: "Use this"
+                text: qsTr("Use this")
                 primary: true
                 visible: root.canUse
                 onClicked: root.useText(Backend.aiText)
             }
-            PillButton { text: "Copy"; onClicked: Backend.copyText(Backend.aiText) }
-            PillButton { text: "Read aloud"; visible: Speech.available; onClicked: Backend.speak(Backend.aiText) }
+            PillButton { text: qsTr("Copy"); onClicked: Backend.copyText(Backend.aiText) }
+            PillButton { text: qsTr("Read aloud"); visible: Speech.available; onClicked: Backend.speak(Backend.aiText) }
         }
     }
 }

@@ -28,7 +28,8 @@ simpledislexic = "simpledislexic.app:main"
 include = ["simpledislexic*"]
 
 [tool.setuptools.package-data]
-simpledislexic = ["data/*.json", "data/lang/*", "data/icons/*", "qml/*", "qml/components/*"]
+simpledislexic = ["data/*.json", "data/lang/*", "data/i18n/*", "data/icons/*", "qml/*",
+                  "qml/components/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

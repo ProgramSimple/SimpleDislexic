@@ -8,6 +8,8 @@ RowLayout {
     property string label: ""
     property string description: ""
     default property alias control: holder.data
+    readonly property string searchTitle: label  // found by the Settings search
+    property bool searchable: true  // false while the row is hidden
     spacing: Theme.px(12)
     Layout.fillWidth: true
 

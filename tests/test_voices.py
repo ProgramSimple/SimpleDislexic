@@ -158,3 +158,22 @@ def test_chosen_voice_wins_with_the_real_manifest(home, monkeypatch):
     assert voices.in_use("en", "").id == "en_US-joe-medium"
     current = [i["id"] for i in voices.listing("en", "en_GB-cori-medium") if i["current"]]
     assert current == ["en_GB-cori-medium"]
+
+
+def test_every_voice_description_can_be_translated():
+    import json
+    data = json.loads((voices.config.PACKAGE_DIR / "data" / "voices.json").read_text(encoding="utf-8"))
+    found = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("description"), str):
+                found.add(node["description"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(data)
+    assert found and found <= set(voices.DESCRIPTIONS)

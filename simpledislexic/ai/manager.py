@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-EXAM_BLOCK_MESSAGE = "Exam mode is turned on. AI features are disabled."
-AI_WARNING = ("AI mode increases resource usage and may crash devices that are not powerful "
-              "enough. It is not recommended for extremely low powered devices, continue with "
-              "CAUTION.")
+from simpledislexic.i18n import N_
+
+# English here: translated with tr() where they are shown.
+EXAM_BLOCK_MESSAGE = N_("Exam mode is turned on. AI features are disabled.")
+AI_WARNING = N_("AI mode increases resource usage and may crash devices that are not powerful "
+                "enough. It is not recommended for extremely low powered devices, continue with "
+                "CAUTION.")
 
 
 @dataclass(frozen=True)
@@ -28,9 +31,9 @@ def effective_policy(tier: str, ai_mode: str, exam_mode: bool) -> AIPolicy:
     if exam_mode:
         return AIPolicy("off", EXAM_BLOCK_MESSAGE)
     if tier == "low":
-        return AIPolicy("off", "AI features are turned off on low-end devices.")
+        return AIPolicy("off", N_("AI features are turned off on low-end devices."))
     if ai_mode not in ("partial", "on"):
-        return AIPolicy("off", "AI mode is turned off. You can turn it on in Settings.")
+        return AIPolicy("off", N_("AI mode is turned off. You can turn it on in Settings."))
     return AIPolicy(ai_mode)
 
 

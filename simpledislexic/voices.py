@@ -23,8 +23,15 @@ from typing import Callable
 import requests
 
 from simpledislexic import config
+from simpledislexic.i18n import N_, tr
 from simpledislexic.langpacks import PackFile, download_files
 
+
+# Every "description" in data/voices.json, so it can be translated (tests/test_voices.py).
+DESCRIPTIONS = (N_("Man, American English"), N_("Woman, American English"),
+                N_("Woman, British English"), N_("Man, French (France)"),
+                N_("Woman, French (France)"), N_("Man, Spanish (Spain)"),
+                N_("Woman, Spanish (Spain)"))
 log = logging.getLogger(__name__)
 
 HF_REPO = "rhasspy/piper-voices"
@@ -149,7 +156,7 @@ def active(lang: str, chosen_id: str, enabled: bool) -> tuple[Path, int | None] 
 def listing(lang: str, chosen_id: str) -> list[dict]:
     """The voices of *lang* for the settings page; "current" marks the one in use."""
     current = in_use(lang, chosen_id)
-    return [{"id": v.id, "name": v.name, "description": v.description, "credit": v.credit,
+    return [{"id": v.id, "name": v.name, "description": tr(v.description), "credit": v.credit,
              "installed": is_installed(v), "sizeMb": round(v.size / 1e6),
              "current": current is not None and v.id == current.id}
             for v in voices_for(lang)]

@@ -8,7 +8,7 @@ import "components"
 
 Window {
     id: win
-    title: "SimpleDislexic – Settings"
+    title: qsTr("SimpleDislexic – Settings")
     transientParent: null
     width: Theme.px(760)
     height: Theme.px(580)
@@ -24,9 +24,98 @@ Window {
         mid: Theme.border; light: Theme.surface; dark: Theme.border
     }
 
-    readonly property var pages: ["Appearance", "Typing & language", "My words", "Read aloud",
-                                  "AI mode", "Exam mode", "About"]
+    readonly property var pages: [qsTr("Appearance"), qsTr("Typing & language"), qsTr("My words"), qsTr("Read aloud"),
+                                  qsTr("AI mode"), qsTr("Exam mode"), qsTr("About")]
     property int page: 0
+
+    // ------------------------------------------------------------ search
+    // Every SettingRow, Heading or item with a `searchTitle` is found, on any page.
+    property string searchText: ""
+    property var searchResults: []  // [{title, page, pageName}], in page order
+    property var searchTargets: []  // the items behind searchResults
+    property int openedResult: -1
+    onSearchTextChanged: runSearch()
+
+    // lower case, accents removed: "Thème" finds "theme"
+    function fold(s) {  // no-tr
+        return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()  // no-tr
+    }
+    function words(s) { return s.split(/[\s.,;:!?()"“”«»'’\/&-]+/).filter((w) => w !== "") }  // no-tr
+    // At most `max` letters added, missing, changed or swapped (Damerau / OSA distance).
+    function near(a, b, max) {
+        if (Math.abs(a.length - b.length) > max) return false
+        let before = [], prev = [], cur
+        for (let j = 0; j <= b.length; j++) prev.push(j)
+        for (let i = 1; i <= a.length; i++) {
+            cur = [i]
+            for (let j = 1; j <= b.length; j++) {
+                let d = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+                if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+                    d = Math.min(d, before[j - 2] + 1)
+                cur.push(d)
+            }
+            before = prev
+            prev = cur
+        }
+        return prev[b.length] <= max
+    }
+    // A typed word matches as part of the text, or as a close misspelling of one of its words.
+    function wordMatches(q, text, textWords) {
+        if (text.indexOf(q) >= 0) return true
+        if (q.length < 4) return false
+        const max = q.length >= 8 ? 2 : 1
+        return textWords.some((w) => near(q, w, max)
+                              || (q.length >= 5 && w.length > q.length && near(q, w.substring(0, q.length), max)))
+    }
+    function runSearch() {
+        const query = words(fold(searchText))
+        const found = [], targets = []
+        if (query.length > 0) {
+            for (let p = 0; p < stack.children.length; p++)
+                collect(stack.children[p], p, query, found, targets)
+        }
+        openedResult = -1
+        searchTargets = targets
+        searchResults = found
+    }
+    function collect(item, p, query, found, targets) {
+        for (let i = 0; i < item.children.length; i++) {
+            const child = item.children[i]
+            if (typeof child.searchTitle === "string" && child.searchTitle !== "" && child.searchable !== false) {
+                const text = fold(child.searchTitle + " " + (child.description || ""))
+                const textWords = words(text)
+                if (query.every((q) => wordMatches(q, text, textWords))) {
+                    found.push({title: child.searchTitle, page: p, pageName: pages[p]})
+                    targets.push(child)
+                }
+            }
+            collect(child, p, query, found, targets)
+        }
+    }
+    function openSearchResult(i) {
+        const target = searchTargets[i]
+        if (!target) return
+        openedResult = i
+        page = searchResults[i].page
+        pendingReveal = [stack.children[page], target]
+        win.update()
+    }
+    // A page that was hidden is laid out for the next frame: measure after it.
+    property var pendingReveal: null  // [page, item]
+    onFrameSwapped: {
+        if (!pendingReveal) return
+        const r = pendingReveal
+        pendingReveal = null
+        r[0].reveal(r[1])
+    }
+    Connections {
+        target: Backend
+        function onAppLanguageChanged() { win.runSearch() }  // results in the new language
+    }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        onActivated: { searchField.forceActiveFocus(); searchField.selectAll() }
+    }
 
     component Card: Rectangle {
         default property alias content: col.data
@@ -56,14 +145,49 @@ Window {
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }
+    component Heading: Body {
+        font.bold: true
+        readonly property string searchTitle: text
+    }
     component Page: ScrollView {
+        id: pg
         default property alias content: pageCol.data
         contentWidth: availableWidth
+        contentHeight: pageCol.implicitHeight
         clip: true
+
+        // Scrolls to `item` (a search result) and lights it up for a moment.
+        function reveal(item) {
+            const pos = item.mapToItem(pageCol, 0, 0)
+            const flick = pg.contentItem
+            flick.contentY = Math.max(0, Math.min(pos.y - Theme.px(24), pageCol.implicitHeight - flick.height))
+            const pad = Theme.px(6)
+            flash.x = pos.x - pad
+            flash.y = pos.y - pad
+            flash.width = item.width + 2 * pad
+            flash.height = item.height + 2 * pad
+            flashAnim.restart()
+        }
+
         ColumnLayout {
             id: pageCol
             width: parent.width
             spacing: Theme.px(12)
+        }
+        Rectangle {
+            id: flash
+            objectName: "searchFlash-" + pg.StackLayout.index
+            opacity: 0
+            radius: Theme.radius
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+            border.color: Theme.accent
+            border.width: Theme.px(2)
+            SequentialAnimation {
+                id: flashAnim
+                NumberAnimation { target: flash; property: "opacity"; to: 1; duration: Theme.ms(150) }
+                PauseAnimation { duration: 1200 }  // shown even with animations off
+                NumberAnimation { target: flash; property: "opacity"; to: 0; duration: Theme.ms(600) }
+            }
         }
     }
 
@@ -74,13 +198,93 @@ Window {
         // sidebar
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: Theme.px(190)
+            Layout.preferredWidth: Theme.px(210)
             color: Theme.surface
             border.color: Theme.border
+            TextField {
+                id: searchField
+                objectName: "settingsSearch"
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.px(8) }
+                placeholderText: qsTr("Search settings")
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSize
+                rightPadding: clearSearch.visible ? clearSearch.width + Theme.px(4) : padding
+                onTextChanged: win.searchText = text
+                onAccepted: win.openSearchResult(0)
+                Keys.onEscapePressed: (event) => { event.accepted = text !== ""; clear() }
+                Keys.onDownPressed: if (results.count > 0) { results.forceActiveFocus(); results.currentIndex = 0 }
+                IconButton {
+                    id: clearSearch
+                    visible: searchField.text !== ""
+                    iconName: "close"; tip: qsTr("Clear the search")
+                    implicitWidth: Theme.px(24); implicitHeight: Theme.px(24)
+                    iconSize: Theme.px(12)
+                    anchors { right: parent.right; rightMargin: Theme.px(4); verticalCenter: parent.verticalCenter }
+                    onClicked: searchField.clear()
+                }
+            }
+            ListView {
+                id: results
+                objectName: "searchResultsList"
+                visible: win.searchText.trim() !== ""
+                anchors { left: parent.left; right: parent.right; top: searchField.bottom; bottom: parent.bottom; margins: Theme.px(8) }
+                clip: true
+                spacing: Theme.px(2)
+                model: win.searchResults
+                keyNavigationEnabled: true
+                Keys.onReturnPressed: win.openSearchResult(currentIndex)
+                Keys.onEnterPressed: win.openSearchResult(currentIndex)
+                delegate: ItemDelegate {
+                    id: resultItem
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    highlighted: win.openedResult === index || (results.activeFocus && results.currentIndex === index)
+                    onClicked: win.openSearchResult(index)
+                    background: Rectangle {
+                        radius: Theme.radius
+                        color: resultItem.highlighted ? Theme.hover : (resultItem.hovered ? Theme.surfaceAlt : "transparent")
+                    }
+                    contentItem: ColumnLayout {
+                        spacing: Theme.px(1)
+                        Text {
+                            text: resultItem.modelData.title
+                            leftPadding: Theme.px(4)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSize
+                            color: Theme.text
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: resultItem.modelData.pageName
+                            leftPadding: Theme.px(4)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.smallSize
+                            color: Theme.subtext
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+                }
+                Text {
+                    objectName: "settingsSearchEmpty"
+                    visible: results.count === 0
+                    width: parent.width
+                    topPadding: Theme.px(8)
+                    leftPadding: Theme.px(4)
+                    text: qsTr("No settings match “%1”.").arg(win.searchText.trim())
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.smallSize
+                    color: Theme.subtext
+                    wrapMode: Text.WordWrap
+                }
+            }
             ListView {
                 id: nav
-                anchors.fill: parent
-                anchors.margins: Theme.px(8)
+                objectName: "navList"
+                visible: !results.visible
+                anchors { left: parent.left; right: parent.right; top: searchField.bottom; bottom: parent.bottom; margins: Theme.px(8) }
                 spacing: Theme.px(2)
                 model: win.pages
                 currentIndex: win.page
@@ -111,7 +315,7 @@ Window {
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSize
                         font.bold: navItem.highlighted
-                        color: navItem.modelData === "Exam mode" && Settings.exam_mode ? Theme.exam : Theme.text
+                        color: navItem.index === 5 && Settings.exam_mode ? Theme.exam : Theme.text  // Exam mode
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                     }
@@ -120,6 +324,7 @@ Window {
         }
 
         StackLayout {
+            id: stack
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: Theme.px(16)
@@ -127,15 +332,27 @@ Window {
 
             // ---------------------------------------------------------- Appearance
             Page {
-                SectionTitle { text: "Appearance" }
+                SectionTitle { text: qsTr("Appearance") }
                 Card {
                     SettingRow {
-                        label: "Theme"
-                        description: "System follows your computer's light or dark mode."
+                        label: qsTr("App language")
+                        description: qsTr("The language of the app's buttons and messages. System uses your computer's language. The language you write in is chosen in Typing & language.")
+                        Segmented {
+                            objectName: "appLanguage"
+                            value: Settings.app_language
+                            // each language's name in that language
+                            model: [{value: "system", label: qsTr("System")}, {value: "en", label: "English"},
+                                    {value: "fr", label: "Français"}, {value: "es", label: "Español"}]
+                            onPicked: (v) => Settings.app_language = v
+                        }
+                    }
+                    SettingRow {
+                        label: qsTr("Theme")
+                        description: qsTr("System follows your computer's light or dark mode.")
                         Segmented {
                             value: Settings.theme
-                            model: [{value: "system", label: "System"}, {value: "light", label: "Light"},
-                                    {value: "dark", label: "Dark"}, {value: "custom", label: "Custom"}]
+                            model: [{value: "system", label: qsTr("System")}, {value: "light", label: qsTr("Light")},
+                                    {value: "dark", label: qsTr("Dark")}, {value: "custom", label: qsTr("Custom")}]
                             onPicked: (v) => Settings.theme = v
                         }
                     }
@@ -146,9 +363,9 @@ Window {
                         rowSpacing: Theme.px(8)
                         Layout.fillWidth: true
                         Repeater {
-                            model: [{key: "background", label: "Background"}, {key: "surface", label: "Panels"},
-                                    {key: "text", label: "Text"}, {key: "accent", label: "Accent"},
-                                    {key: "highlight", label: "Corrections"}]
+                            model: [{key: "background", label: qsTr("Background")}, {key: "surface", label: qsTr("Panels")},
+                                    {key: "text", label: qsTr("Text")}, {key: "accent", label: qsTr("Accent")},
+                                    {key: "highlight", label: qsTr("Corrections")}]
                             delegate: RowLayout {
                                 id: swatchRow
                                 required property var modelData
@@ -172,39 +389,41 @@ Window {
                         }
                     }
                     SettingRow {
-                        label: "Font"
-                        description: "Some people find fonts like Lexend, OpenDyslexic, Atkinson Hyperlegible or Verdana easier to read."
+                        label: qsTr("Font")
+                        description: qsTr("Some people find fonts like Lexend, OpenDyslexic, Atkinson Hyperlegible or Verdana easier to read.")
                         ComboBox {
                             id: fontBox
                             implicitWidth: Theme.px(220)
-                            model: ["System default"].concat(Qt.fontFamilies())
+                            model: [qsTr("System default")].concat(Qt.fontFamilies())
                             currentIndex: Settings.font_family === "" ? 0 : Math.max(0, model.indexOf(Settings.font_family))
                             onActivated: (i) => Settings.font_family = i === 0 ? "" : model[i]
                         }
                     }
                     SettingRow {
-                        label: "Text size"
-                        description: Settings.font_size + " px"
-                        Slider {
+                        label: qsTr("Text size")
+                        ValueSlider {
+                            key: "font_size"
                             from: 11; to: 32; stepSize: 1
-                            value: Settings.font_size
-                            onMoved: Settings.font_size = Math.round(value)
-                            implicitWidth: Theme.px(220)
+                            live: true
+                            round: (v) => Math.round(v)
+                            format: (v) => qsTr("%1 px").arg(Math.round(v))
+                            parse: (n) => n
                         }
                     }
                     SettingRow {
-                        label: "Interface size"
-                        description: Math.round(Settings.ui_scale * 100) + "%"
-                        Slider {
+                        label: qsTr("Interface size")
+                        description: qsTr("Makes buttons, panels and text bigger or smaller.")
+                        ValueSlider {
+                            key: "ui_scale"
                             from: 0.75; to: 2.0; stepSize: 0.05
-                            value: Settings.ui_scale
-                            onPressedChanged: if (!pressed) Settings.ui_scale = Math.round(value * 100) / 100
-                            implicitWidth: Theme.px(220)
+                            round: (v) => Math.round(v * 100) / 100
+                            format: (v) => qsTr("%1%").arg(Math.round(v * 100))
+                            parse: (n) => n / 100
                         }
                     }
                     SettingRow {
-                        label: "Extra letter and word spacing"
-                        description: "Spreads letters and words out a little to make reading easier."
+                        label: qsTr("Extra letter and word spacing")
+                        description: qsTr("Spreads letters and words out a little to make reading easier.")
                         ToggleSwitch {
                             checkable: false
                             checked: Settings.dyslexia_spacing
@@ -214,8 +433,8 @@ Window {
                 }
                 Card {
                     SettingRow {
-                        label: "App animations"
-                        description: "Turn off to make the app feel instant and use less power."
+                        label: qsTr("App animations")
+                        description: qsTr("Turn off to make the app feel instant and use less power.")
                         ToggleSwitch {
                             checkable: false
                             checked: Settings.animations
@@ -223,15 +442,17 @@ Window {
                         }
                     }
                     SettingRow {
-                        label: "Animation speed"
-                        description: Settings.animation_speed < 0.9 ? "Fast" : (Settings.animation_speed > 1.2 ? "Slow" : "Normal")
+                        label: qsTr("Animation speed")
+                        description: Settings.animation_speed < 0.9 ? qsTr("Fast") : (Settings.animation_speed > 1.2 ? qsTr("Slow") : qsTr("Normal"))
                         enabled: Settings.animations
                         opacity: enabled ? 1 : 0.5
-                        Slider {
-                            from: 0.25; to: 2.5; stepSize: 0.05
-                            value: Settings.animation_speed
-                            onPressedChanged: if (!pressed) Settings.animation_speed = Math.round(value * 100) / 100
-                            implicitWidth: Theme.px(220)
+                        ValueSlider {
+                            // animation_speed multiplies how long animations take: slow on the left
+                            key: "animation_speed"
+                            from: 2.5; to: 0.25; stepSize: 0.05
+                            round: (v) => Math.round(v * 100) / 100
+                            format: (v) => qsTr("%1%").arg(Math.round(100 / v))
+                            parse: (n) => 100 / n
                         }
                     }
                 }
@@ -239,9 +460,9 @@ Window {
 
             // ---------------------------------------------------------- Typing & language
             Page {
-                SectionTitle { text: "Typing & language" }
+                SectionTitle { text: qsTr("Typing & language") }
                 Card {
-                    Body { text: "Word predictor language"; font.bold: true }
+                    Heading { text: qsTr("Word predictor language") }
                     Repeater {
                         model: Backend.languages
                         delegate: RowLayout {
@@ -268,13 +489,13 @@ Window {
                                 Layout.fillWidth: true
                             }
                             Hint {
-                                text: langRow.modelData.bundled ? "Built in"
-                                      : (langRow.modelData.installed ? "Downloaded" : "Download needed")
+                                text: langRow.modelData.bundled ? qsTr("Built in")
+                                      : (langRow.modelData.installed ? qsTr("Downloaded") : qsTr("Download needed"))
                                 Layout.fillWidth: false
                             }
                             PillButton {
                                 visible: langRow.modelData.installed && !langRow.modelData.bundled
-                                text: "Remove"
+                                text: qsTr("Remove")
                                 danger: true
                                 enabled: !Backend.languageBusy
                                 onClicked: Backend.removeLanguage(langRow.modelData.code)
@@ -291,7 +512,7 @@ Window {
                 }
                 Card {
                     SettingRow {
-                        label: "Number of word suggestions"
+                        label: qsTr("Number of word suggestions")
                         SpinBox {
                             from: 1; to: 12
                             value: Settings.suggestion_count
@@ -299,8 +520,8 @@ Window {
                         }
                     }
                     SettingRow {
-                        label: "Learn from my writing"
-                        description: "Words you use often move up the list. Only correctly spelled words are learned, and everything stays on this computer."
+                        label: qsTr("Learn from my writing")
+                        description: qsTr("Words you use often move up the list. Only correctly spelled words are learned, and everything stays on this computer.")
                         ToggleSwitch {
                             checkable: false
                             checked: Settings.learn_words
@@ -308,13 +529,13 @@ Window {
                         }
                     }
                     SettingRow {
-                        label: "Where to type"
+                        label: qsTr("Where to type")
                         description: Backend.systemWideSupported
-                                     ? "\"Every app\" shows suggestions while you type in other programs. Click a word to insert it."
+                                     ? qsTr("\"Every app\" shows suggestions while you type in other programs. Click a word to insert it.")
                                      : Backend.systemWideReason
                         Segmented {
                             value: Settings.typing_mode
-                            model: [{value: "writing_box", label: "Writing box"}, {value: "system_wide", label: "Every app"}]
+                            model: [{value: "writing_box", label: qsTr("Writing box")}, {value: "system_wide", label: qsTr("Every app")}]
                             disabledValues: Backend.systemWideSupported ? [] : ["system_wide"]
                             onPicked: (v) => Settings.typing_mode = v
                         }
@@ -324,15 +545,15 @@ Window {
 
             // ---------------------------------------------------------- My words
             Page {
-                SectionTitle { text: "My words" }
+                SectionTitle { text: qsTr("My words") }
                 Card {
-                    Body { text: "Favourite words"; font.bold: true }
-                    Hint { text: "Favourites are suggested first. Unknown words you add here are learned too." }
+                    Heading { text: qsTr("Favourite words") }
+                    Hint { text: qsTr("Favourites are suggested first. Unknown words you add here are learned too.") }
                     RowLayout {
                         Layout.fillWidth: true
                         TextField {
                             id: favField
-                            placeholderText: "Add a word…"
+                            placeholderText: qsTr("Add a word…")
                             Layout.fillWidth: true
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSize
@@ -340,7 +561,7 @@ Window {
                         }
                         PillButton {
                             id: addFav
-                            text: "Add"
+                            text: qsTr("Add")
                             primary: true
                             enabled: favField.text.trim() !== ""
                             onClicked: { Backend.setFavorite(favField.text.trim(), true); favField.clear() }
@@ -360,13 +581,13 @@ Window {
                     }
                 }
                 Card {
-                    Body { text: "Added words"; font.bold: true }
-                    Hint { text: "Names and words that are not in the dictionary. Add one from the ⋮ menu or here." }
+                    Heading { text: qsTr("Added words") }
+                    Hint { text: qsTr("Names and words that are not in the dictionary. Add one from the ⋮ menu or here.") }
                     RowLayout {
                         Layout.fillWidth: true
                         TextField {
                             id: customField
-                            placeholderText: "Add a new word…"
+                            placeholderText: qsTr("Add a new word…")
                             Layout.fillWidth: true
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSize
@@ -374,12 +595,12 @@ Window {
                         }
                         PillButton {
                             id: addCustom
-                            text: "Add"
+                            text: qsTr("Add")
                             primary: true
                             enabled: customField.text.trim() !== ""
                             onClicked: {
                                 if (Backend.addCustomWord(customField.text.trim())) customField.clear()
-                                else customHint.text = "Use letters only (apostrophes and hyphens are fine)."
+                                else customHint.text = qsTr("Use letters only (apostrophes and hyphens are fine).")
                             }
                         }
                     }
@@ -398,20 +619,20 @@ Window {
                     }
                 }
                 Card {
-                    Body { text: "Hidden words"; font.bold: true }
-                    Hint { text: "Words you never want suggested." }
+                    Heading { text: qsTr("Hidden words") }
+                    Hint { text: qsTr("Words you never want suggested.") }
                     RowLayout {
                         Layout.fillWidth: true
                         TextField {
                             id: blockField
-                            placeholderText: "Hide a word…"
+                            placeholderText: qsTr("Hide a word…")
                             Layout.fillWidth: true
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSize
                             onAccepted: if (text.trim() !== "") { Backend.blockWord(text.trim()); clear() }
                         }
                         PillButton {
-                            text: "Hide"
+                            text: qsTr("Hide")
                             enabled: blockField.text.trim() !== ""
                             onClicked: { Backend.blockWord(blockField.text.trim()); blockField.clear() }
                         }
@@ -431,9 +652,9 @@ Window {
                 }
                 Card {
                     SettingRow {
-                        label: "Forget learned words"
-                        description: "Resets what the predictor learned from your writing. Favourites and added words are kept."
-                        PillButton { text: "Forget"; danger: true; onClicked: forgetDialog.open() }
+                        label: qsTr("Forget learned words")
+                        description: qsTr("Resets what the predictor learned from your writing. Favourites and added words are kept.")
+                        PillButton { text: qsTr("Forget"); danger: true; onClicked: forgetDialog.open() }
                     }
                 }
             }
@@ -441,15 +662,15 @@ Window {
             // ---------------------------------------------------------- Read aloud
             Page {
                 id: readPage
-                SectionTitle { text: "Read aloud" }
+                SectionTitle { text: qsTr("Read aloud") }
                 readonly property var currentVoice: Backend.voiceOptions.find((o) => o.current) || null
                 readonly property bool anyVoiceInstalled: Backend.voiceOptions.some((o) => o.installed)
                 Card {
-                    Body { text: "Natural voice"; font.bold: true }
+                    Heading { text: qsTr("Natural voice") }
                     Hint {
                         text: Backend.voiceSupported
-                              ? "A clearer, more human-sounding voice. Choose one to download it (once); after that it works offline."
-                              : "The natural voice isn't available in this copy of SimpleDislexic, so the computer's own voice is used."
+                              ? qsTr("A clearer, more human-sounding voice. Choose one to download it (once); after that it works offline.")
+                              : qsTr("The natural voice isn't available in this copy of SimpleDislexic, so the computer's own voice is used.")
                     }
                     Repeater {
                         model: Backend.voiceSupported ? Backend.voiceOptions : []
@@ -459,7 +680,7 @@ Window {
                             Layout.fillWidth: true
                             RadioButton {
                                 objectName: "voice-" + voiceRow.modelData.id
-                                text: voiceRow.modelData.name + "  ·  " + voiceRow.modelData.description
+                                text: voiceRow.modelData.name + "  ·  " + voiceRow.modelData.description  // no-tr
                                 // The voice being downloaded, otherwise the one in use.
                                 function ticked() {
                                     return Backend.voicePending !== "" ? Backend.voicePending === voiceRow.modelData.id
@@ -478,13 +699,13 @@ Window {
                                 Layout.fillWidth: true
                             }
                             Hint {
-                                text: voiceRow.modelData.installed ? "Downloaded"
-                                      : "Download (" + voiceRow.modelData.sizeMb + " MB)"
+                                text: voiceRow.modelData.installed ? qsTr("Downloaded")
+                                      : qsTr("Download (%1 MB)").arg(voiceRow.modelData.sizeMb)
                                 Layout.fillWidth: false
                             }
                             PillButton {
                                 visible: voiceRow.modelData.installed
-                                text: "Remove"
+                                text: qsTr("Remove")
                                 danger: true
                                 enabled: !Backend.voiceBusy
                                 onClicked: Backend.removeVoice(voiceRow.modelData.id)
@@ -500,8 +721,9 @@ Window {
                     Hint { visible: Backend.voiceMessage !== ""; text: Backend.voiceMessage }
                     SettingRow {
                         visible: Backend.voiceSupported && readPage.anyVoiceInstalled
-                        label: "Use the natural voice"
-                        description: "Turn off to use the computer's own voice instead."
+                        searchable: visible
+                        label: qsTr("Use the natural voice")
+                        description: qsTr("Turn off to use the computer's own voice instead.")
                         ToggleSwitch {
                             checkable: false
                             checked: Settings.natural_voice
@@ -519,33 +741,34 @@ Window {
                         visible: !Speech.available
                         color: Theme.danger
                         text: Backend.platformName === "linux"
-                              ? "No speech engine was found. Install \"speech-dispatcher\" and \"espeak-ng\" from your software centre, then restart SimpleDislexic."
-                              : "No speech engine was found on this computer."
+                              ? qsTr("No speech engine was found. Install \"speech-dispatcher\" and \"espeak-ng\" from your software centre, then restart SimpleDislexic.")
+                              : qsTr("No speech engine was found on this computer.")
                     }
                     SettingRow {
-                        label: "System voice"
-                        description: Speech.naturalActive ? "Used when the natural voice is off." : ""
+                        label: qsTr("System voice")
+                        description: Speech.naturalActive ? qsTr("Used when the natural voice is off.") : ""
                         enabled: Speech.voices.length > 0 && !Speech.naturalActive
                         ComboBox {
                             implicitWidth: Theme.px(240)
-                            model: ["Default voice"].concat(Speech.voices)
+                            model: [qsTr("Default voice")].concat(Speech.voices)
                             currentIndex: Settings.read_voice === "" ? 0 : Math.max(0, model.indexOf(Settings.read_voice))
                             onActivated: (i) => Settings.read_voice = i === 0 ? "" : model[i]
                         }
                     }
                     SettingRow {
-                        label: "Reading speed"
-                        description: Settings.read_rate < -0.2 ? "Slower" : (Settings.read_rate > 0.2 ? "Faster" : "Normal")
+                        label: qsTr("Reading speed")
+                        description: Settings.read_rate < -0.2 ? qsTr("Slower") : (Settings.read_rate > 0.2 ? qsTr("Faster") : qsTr("Normal"))
                         enabled: Speech.available
-                        Slider {
+                        ValueSlider {
+                            key: "read_rate"
                             from: -1; to: 1; stepSize: 0.1
-                            value: Settings.read_rate
-                            onPressedChanged: if (!pressed) Settings.read_rate = Math.round(value * 10) / 10
-                            implicitWidth: Theme.px(220)
+                            round: (v) => Math.round(v * 10) / 10
+                            format: (v) => qsTr("%1%").arg(Math.round(100 * Math.pow(2, v)))  // natural_voice.length_scale
+                            parse: (n) => Math.log2(n / 100)
                         }
                     }
                     SettingRow {
-                        label: "Read a word when I select it"
+                        label: qsTr("Read a word when I select it")
                         enabled: Speech.available
                         ToggleSwitch {
                             checkable: false
@@ -554,24 +777,25 @@ Window {
                         }
                     }
                     PillButton {
-                        text: "Test voice"
+                        text: qsTr("Test voice")
                         enabled: Speech.available
-                        onClicked: Backend.speak("This is how words will sound.")
+                        onClicked: Backend.testVoice()  // in the voice's own language
                     }
                 }
             }
 
             // ---------------------------------------------------------- AI mode
             Page {
-                SectionTitle { text: "AI mode" }
+                SectionTitle { text: qsTr("AI mode") }
                 Card {
                     SettingRow {
-                        label: "Device power"
-                        description: "Recommended for this computer: " + Backend.recommendedTier
-                                     + " (" + Backend.deviceSummary + "). Low end turns AI off completely."
+                        label: qsTr("Device power")
+                        description: qsTr("Recommended for this computer: %1 (%2). Low end turns AI off completely.")
+                                     .arg({low: qsTr("Low end"), mid: qsTr("Mid"), high: qsTr("High end")}[Backend.recommendedTier])
+                                     .arg(Backend.deviceSummary)
                         Segmented {
                             value: Settings.device_tier
-                            model: [{value: "low", label: "Low end"}, {value: "mid", label: "Mid"}, {value: "high", label: "High end"}]
+                            model: [{value: "low", label: qsTr("Low end")}, {value: "mid", label: qsTr("Mid")}, {value: "high", label: qsTr("High end")}]
                             onPicked: (v) => {
                                 Settings.device_tier = v
                                 if (v === "low") Settings.ai_mode = "off"
@@ -583,14 +807,14 @@ Window {
                     enabled: Settings.device_tier !== "low"
                     opacity: enabled ? 1 : 0.55
                     SettingRow {
-                        label: "AI mode"
-                        description: Settings.exam_mode ? "Exam mode is on, so AI is disabled."
-                                     : Settings.ai_mode === "off" ? "AI features are turned off."
-                                     : Settings.ai_mode === "partial" ? "Partial: the AI starts when you use it and turns off again straight after."
-                                     : "On: the AI stays ready, and turns off after a while without use."
+                        label: qsTr("AI mode")
+                        description: Settings.exam_mode ? qsTr("Exam mode is on, so AI is disabled.")
+                                     : Settings.ai_mode === "off" ? qsTr("AI features are turned off.")
+                                     : Settings.ai_mode === "partial" ? qsTr("Partial: the AI starts when you use it and turns off again straight after.")
+                                     : qsTr("On: the AI stays ready, and turns off after a while without use.")
                         Segmented {
                             value: Settings.ai_mode
-                            model: [{value: "off", label: "Off"}, {value: "partial", label: "Partial"}, {value: "on", label: "On"}]
+                            model: [{value: "off", label: qsTr("Off")}, {value: "partial", label: qsTr("Partial")}, {value: "on", label: qsTr("On")}]
                             disabledValues: Settings.device_tier === "low" ? ["partial", "on"] : []
                             onPicked: (v) => {
                                 if (Settings.exam_mode && v !== "off") { Backend.aiTryUse(""); return }
@@ -599,34 +823,36 @@ Window {
                             }
                         }
                     }
-                    Hint { text: "The local AI can improve sentences, define words and translate one word at a time (also into Russian, German, Japanese and more). It runs on this computer with Ollama - nothing is sent to the internet." }
+                    Hint { text: qsTr("The local AI can improve sentences, define words and translate one word at a time (also into Russian, German, Japanese and more). It runs on this computer with Ollama - nothing is sent to the internet.") }
                     Hint {
                         visible: !Backend.aiInstalled
                         color: Theme.danger
                         textFormat: Text.StyledText
                         linkColor: Theme.accent
-                        text: "Ollama is not installed. <a href='https://ollama.com/download'>Download Ollama (free)</a>, then the AI model downloads once the first time you use AI."
+                        text: qsTr("Ollama is not installed. <a href='https://ollama.com/download'>Download Ollama (free)</a>, then the AI model downloads once the first time you use AI.")
                         onLinkActivated: (link) => Backend.openUrl(link)
                     }
                     SettingRow {
-                        label: "Translate into"
+                        label: qsTr("Translate into")
                         ComboBox {
                             id: tgtBox
                             implicitWidth: Theme.px(200)
                             textRole: "label"
                             valueRole: "value"
-                            model: [{value: "en", label: "English"}, {value: "fr", label: "French"}, {value: "es", label: "Spanish"},
-                                    {value: "de", label: "German"}, {value: "ru", label: "Russian"}, {value: "ja", label: "Japanese"},
-                                    {value: "it", label: "Italian"}, {value: "pt", label: "Portuguese"}, {value: "zh", label: "Chinese"},
-                                    {value: "ar", label: "Arabic"}, {value: "pl", label: "Polish"}, {value: "uk", label: "Ukrainian"},
-                                    {value: "nl", label: "Dutch"}, {value: "ko", label: "Korean"}, {value: "tr", label: "Turkish"}]
+                            model: [{value: "en", label: qsTr("English")}, {value: "fr", label: qsTr("French")}, {value: "es", label: qsTr("Spanish")},
+                                    {value: "de", label: qsTr("German")}, {value: "ru", label: qsTr("Russian")}, {value: "ja", label: qsTr("Japanese")},
+                                    {value: "it", label: qsTr("Italian")}, {value: "pt", label: qsTr("Portuguese")}, {value: "zh", label: qsTr("Chinese")},
+                                    {value: "ar", label: qsTr("Arabic")}, {value: "pl", label: qsTr("Polish")}, {value: "uk", label: qsTr("Ukrainian")},
+                                    {value: "nl", label: qsTr("Dutch")}, {value: "ko", label: qsTr("Korean")}, {value: "tr", label: qsTr("Turkish")}]
                             Component.onCompleted: currentIndex = indexOfValue(Settings.ai_translate_target)
+                            // a new language rebuilds the list: show the chosen language again
+                            onModelChanged: Qt.callLater(() => currentIndex = indexOfValue(Settings.ai_translate_target))
                             onActivated: Settings.ai_translate_target = currentValue
                         }
                     }
                     SettingRow {
-                        label: "Turn AI off after (minutes without use)"
-                        description: "Used when AI mode is On."
+                        label: qsTr("Turn AI off after (minutes without use)")
+                        description: qsTr("Used when AI mode is On.")
                         SpinBox {
                             from: 1; to: 240
                             value: Settings.ai_idle_minutes
@@ -634,8 +860,8 @@ Window {
                         }
                     }
                     SettingRow {
-                        label: "AI model"
-                        description: "Advanced. Any Ollama model name. Leave empty for the small, fast default."
+                        label: qsTr("AI model")
+                        description: qsTr("Advanced. Any Ollama model name. Leave empty for the small, fast default.")
                         TextField {
                             implicitWidth: Theme.px(200)
                             text: Settings.ai_model
@@ -648,11 +874,11 @@ Window {
 
             // ---------------------------------------------------------- Exam mode
             Page {
-                SectionTitle { text: "Exam mode" }
+                SectionTitle { text: qsTr("Exam mode") }
                 Card {
                     SettingRow {
-                        label: "Exam mode"
-                        description: "Turns off every AI feature so the app is allowed in tests. Word prediction and reading aloud keep working. \"EXAM MODE\" is shown on the word bar. The password chosen when turning it on is needed to turn it off."
+                        label: qsTr("Exam mode")
+                        description: qsTr("Turns off every AI feature so the app is allowed in tests. Word prediction and reading aloud keep working. \"EXAM MODE\" is shown on the word bar. The password chosen when turning it on is needed to turn it off.")
                         ToggleSwitch {
                             checkable: false
                             checked: Settings.exam_mode
@@ -661,14 +887,14 @@ Window {
                     }
                     Hint {
                         visible: Settings.exam_mode && Backend.examPasswordSet
-                        text: "Locked with a password. Only the person who turned on exam mode can turn it off."
+                        text: qsTr("Locked with a password. Only the person who turned on exam mode can turn it off.")
                     }
                 }
             }
 
             // ---------------------------------------------------------- About
             Page {
-                SectionTitle { text: "About" }
+                SectionTitle { text: qsTr("About") }
                 Card {
                     RowLayout {
                         spacing: Theme.px(12)
@@ -677,20 +903,35 @@ Window {
                             sourceSize: Qt.size(Theme.px(48), Theme.px(48))
                         }
                         ColumnLayout {
-                            Body { text: "SimpleDislexic " + Backend.version; font.bold: true }
-                            Hint { text: "A free, open-source word predictor. No account, no tracking - it works offline." }
+                            Body { text: "SimpleDislexic " + Backend.version; font.bold: true }  // no-tr
+                            Hint { text: qsTr("A free, open-source word predictor. No account, no tracking - it works offline.") }
                         }
                     }
                     RowLayout {
                         PillButton {
-                            text: Backend.updateState === "checking" ? "Checking…" : "Check for updates"
+                            readonly property string searchTitle: qsTr("Check for updates")
+                            text: Backend.updateState === "checking" ? qsTr("Checking…") : searchTitle
                             enabled: Backend.updateState !== "checking"
                             onClicked: Backend.checkForUpdates()
                         }
-                        PillButton { text: "Show first-time setup again"; onClicked: Settings.first_run_done = false }
+                        PillButton {
+                            text: qsTr("Show first-time setup again")
+                            readonly property string searchTitle: text
+                            onClicked: Settings.first_run_done = false
+                        }
                     }
-                    Hint { text: "The app never updates itself and never needs an update to keep working." }
-                    Hint { text: "Licence: MIT. Word lists are built from the wordfreq project (CC BY-SA 4.0) and Wikipedia's list of common misspellings (CC BY-SA 4.0). Natural voices use Piper (GPL-3.0); each voice's credit is in NOTICE.md." }
+                    SettingRow {
+                        label: qsTr("Tell me when an update is available")
+                        description: qsTr("Checks GitHub once a day and shows a notification when a new version is out. Nothing about you or your writing is sent.")
+                        ToggleSwitch {
+                            objectName: "updateNotifySwitch"
+                            checkable: false
+                            checked: Settings.update_notify
+                            onClicked: Settings.update_notify = !Settings.update_notify
+                        }
+                    }
+                    Hint { text: qsTr("The app never updates itself and never needs an update to keep working.") }
+                    Hint { text: qsTr("Licence: MIT. Word lists are built from the wordfreq project (CC BY-SA 4.0) and Wikipedia's list of common misspellings (CC BY-SA 4.0). Natural voices use Piper (GPL-3.0); each voice's credit is in NOTICE.md.") }
                 }
             }
         }
@@ -717,7 +958,7 @@ Window {
                 Layout.leftMargin: Theme.px(6)
             }
             IconButton {
-                iconName: "close"; tip: "Remove"
+                iconName: "close"; tip: qsTr("Remove")
                 implicitWidth: Theme.px(22); implicitHeight: Theme.px(22)
                 iconSize: Theme.px(12)
                 onClicked: chip.remove()
@@ -728,7 +969,7 @@ Window {
     ColorDialog {
         id: colorDialog
         property string key: ""
-        title: "Choose a colour"
+        title: qsTr("Choose a colour")
         onAccepted: {
             const c = Object.assign({}, Settings.custom_colors)
             c[key] = selectedColor.toString()
@@ -739,9 +980,9 @@ Window {
         id: aiWarn
         property string pending: ""
         warning: true
-        title: "Turn on AI mode?"
+        title: qsTr("Turn on AI mode?")
         message: Backend.aiWarning
-        confirmText: "Turn on"
+        confirmText: qsTr("Turn on")
         onConfirmed: Settings.ai_mode = pending
     }
     component PasswordField: TextField {
@@ -755,14 +996,14 @@ Window {
         objectName: "examOnDialog"
         warning: true
         closeOnConfirm: false
-        title: "Turn on exam mode?"
-        message: "All local AI features will be turned off. Choose a password: it is needed to turn exam mode off, and it is deleted when exam mode is turned off."
-        confirmText: "Turn on exam mode"
+        title: qsTr("Turn on exam mode?")
+        message: qsTr("All local AI features will be turned off. Choose a password: it is needed to turn exam mode off, and it is deleted when exam mode is turned off.")
+        confirmText: qsTr("Turn on exam mode")
         confirmEnabled: newPw.length >= 4 && repeatPw.length > 0
         onOpened: { newPw.clear(); repeatPw.clear(); examOnError.text = ""; newPw.forceActiveFocus() }
         onCancelled: { newPw.clear(); repeatPw.clear() }
         onConfirmed: {
-            if (newPw.text !== repeatPw.text) { examOnError.text = "The passwords do not match."; return }
+            if (newPw.text !== repeatPw.text) { examOnError.text = qsTr("The passwords do not match."); return }
             const err = Backend.enableExamMode(newPw.text)
             if (err !== "") { examOnError.text = err; return }
             newPw.clear(); repeatPw.clear()
@@ -771,18 +1012,18 @@ Window {
         PasswordField {
             id: newPw
             objectName: "examNewPassword"
-            placeholderText: "Password"
+            placeholderText: qsTr("Password")
             onTextEdited: examOnError.text = ""
             onAccepted: repeatPw.forceActiveFocus()
         }
         PasswordField {
             id: repeatPw
             objectName: "examRepeatPassword"
-            placeholderText: "Type the password again"
+            placeholderText: qsTr("Type the password again")
             onTextEdited: examOnError.text = ""
             onAccepted: if (examOn.confirmEnabled) examOn.confirmed()
         }
-        Hint { text: "At least 4 characters." }
+        Hint { text: qsTr("At least 4 characters.") }
         Hint { id: examOnError; objectName: "examOnError"; text: ""; visible: text !== ""; color: Theme.danger }
         Rectangle {
             Layout.fillWidth: true
@@ -796,7 +1037,7 @@ Window {
                 objectName: "examSaveNote"
                 anchors.fill: parent
                 anchors.margins: Theme.px(10)
-                text: "<b>Save the password</b> somewhere safe so you don't forget it. You will need it to turn exam mode off."
+                text: qsTr("<b>Save the password</b> somewhere safe so you don't forget it. You will need it to turn exam mode off.")
                 textFormat: Text.StyledText
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamily
@@ -810,11 +1051,11 @@ Window {
         objectName: "examOffDialog"
         warning: true
         closeOnConfirm: false
-        title: "Turn off exam mode?"
+        title: qsTr("Turn off exam mode?")
         message: Backend.examPasswordSet
-                 ? "Enter the password that was set when exam mode was turned on. AI features will be allowed again."
-                 : "AI features will be allowed again. Only do this if you are not in an exam."
-        confirmText: "Turn off exam mode"
+                 ? qsTr("Enter the password that was set when exam mode was turned on. AI features will be allowed again.")
+                 : qsTr("AI features will be allowed again. Only do this if you are not in an exam.")
+        confirmText: qsTr("Turn off exam mode")
         confirmEnabled: !Backend.examPasswordSet || offPw.length > 0
         onOpened: { offPw.clear(); examOffError.text = ""; if (Backend.examPasswordSet) offPw.forceActiveFocus() }
         onCancelled: offPw.clear()
@@ -828,7 +1069,7 @@ Window {
             id: offPw
             objectName: "examPassword"
             visible: Backend.examPasswordSet
-            placeholderText: "Password"
+            placeholderText: qsTr("Password")
             onTextEdited: examOffError.text = ""
             onAccepted: if (examOff.confirmEnabled) examOff.confirmed()
         }
@@ -836,9 +1077,9 @@ Window {
     }
     ConfirmDialog {
         id: forgetDialog
-        title: "Forget learned words?"
-        message: "The predictor will forget which words you use most. This cannot be undone."
-        confirmText: "Forget"
+        title: qsTr("Forget learned words?")
+        message: qsTr("The predictor will forget which words you use most. This cannot be undone.")
+        confirmText: qsTr("Forget")
         onConfirmed: Backend.clearLearning()
     }
 }

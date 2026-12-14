@@ -16,11 +16,14 @@ AI_MODES = ("off", "partial", "on")
 TIERS = ("low", "mid", "high")
 THEMES = ("system", "light", "dark", "custom")
 TYPING_MODES = ("writing_box", "system_wide")
+APP_LANGUAGES = ("system", "en", "fr", "es")  # "system" follows the computer's language
+SLIDERS = ("font_size", "ui_scale", "animation_speed", "read_rate")  # the ones with a padlock
 
 DEFAULTS: dict[str, Any] = {
     "schema": SCHEMA_VERSION,
     "first_run_done": False,
     # appearance
+    "app_language": "system",
     "theme": "system",
     "custom_colors": {
         "background": "#1e2430", "surface": "#2a3242", "text": "#f2f4f8",
@@ -32,6 +35,7 @@ DEFAULTS: dict[str, Any] = {
     "animations": True,
     "animation_speed": 1.0,  # multiplier: 0.5 = twice as fast, 2.0 = slower
     "dyslexia_spacing": False,
+    "slider_locks": [],  # sliders (SLIDERS) frozen with their padlock
     # prediction
     "language": "en",
     "suggestion_count": 6,
@@ -50,6 +54,10 @@ DEFAULTS: dict[str, Any] = {
     "ai_idle_minutes": 10,
     "ai_translate_target": "fr",
     "exam_mode": False,
+    # updates
+    "update_notify": True,  # check once a day and notify about a new version
+    "update_announced": "",  # the last version that check notified about
+    "update_last_check": 0,  # time of the last successful check (Unix seconds)
     # window geometry (-1 = let the system decide)
     "window_x": -1,
     "window_y": -1,
@@ -62,7 +70,7 @@ def _validate(key: str, value: Any) -> Any:
     """Return a sane value for *key*, falling back to the default when invalid."""
     default = DEFAULTS[key]
     choices = {"ai_mode": AI_MODES, "device_tier": TIERS, "theme": THEMES,
-               "typing_mode": TYPING_MODES}
+               "typing_mode": TYPING_MODES, "app_language": APP_LANGUAGES}
     if key in choices:
         return value if value in choices[key] else default
     if isinstance(default, bool):
@@ -73,6 +81,7 @@ def _validate(key: str, value: Any) -> Any:
         ranges = {"font_size": (8, 48), "ui_scale": (0.5, 3.0), "animation_speed": (0.1, 4.0),
                   "read_rate": (-1.0, 1.0), "suggestion_count": (1, 12),
                   "ai_idle_minutes": (1, 240), "schema": (0, 10**6),
+                  "update_last_check": (0, 10**12),
                   "window_x": (-1, 100_000), "window_y": (-1, 100_000),
                   "window_width": (260, 4000), "window_height": (160, 4000)}
         lo, hi = ranges.get(key, (float("-inf"), float("inf")))
@@ -80,6 +89,10 @@ def _validate(key: str, value: Any) -> Any:
         return type(default)(value)
     if isinstance(default, str):
         return value if isinstance(value, str) else default
+    if key == "slider_locks":
+        if not isinstance(value, (list, tuple)):
+            return []
+        return list(dict.fromkeys(v for v in value if isinstance(v, str) and v in SLIDERS))
     if isinstance(default, dict):
         if not isinstance(value, dict):
             return dict(default)
@@ -94,7 +107,7 @@ class Settings:
 
     def __init__(self, path: Path):
         self.path = path
-        self._data: dict[str, Any] = {k: (dict(v) if isinstance(v, dict) else v)
+        self._data: dict[str, Any] = {k: (type(v)(v) if isinstance(v, (dict, list)) else v)
                                       for k, v in DEFAULTS.items()}
         self.load()
 

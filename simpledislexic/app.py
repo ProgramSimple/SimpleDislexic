@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 import threading
+import time
 import warnings
 from typing import Any, Callable
 
@@ -17,13 +18,14 @@ from PySide6.QtQml import QQmlApplicationEngine, QQmlPropertyMap, qmlRegisterSin
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from simpledislexic import config, langpacks, updates, voices
+from simpledislexic import config, i18n, langpacks, updates, voices
 from simpledislexic.ai import tasks as ai_tasks
 from simpledislexic.ai.manager import AI_WARNING, EXAM_BLOCK_MESSAGE, effective_policy
 from simpledislexic.ai.ollama_client import AIError, OllamaClient
 from simpledislexic.core import device
 from simpledislexic.core.exam_lock import ExamLock, enforce as enforce_exam_lock
 from simpledislexic.core.settings import DEFAULTS, Settings
+from simpledislexic.i18n import tr
 from simpledislexic.icons import IconProvider, app_icon
 from simpledislexic.notify import notify
 from simpledislexic.predictor.engine import Predictor, split_context
@@ -31,7 +33,7 @@ from simpledislexic.predictor.fuzzy import fold
 from simpledislexic.predictor.lexicon import Lexicon
 from simpledislexic.predictor.user_dict import UserDictionary
 from simpledislexic.textinput.detect import system_wide_support
-from simpledislexic.tts import Speech
+from simpledislexic.tts import Speech, sample_sentence
 
 log = logging.getLogger("simpledislexic")
 
@@ -131,6 +133,7 @@ class Backend(QObject):
     toast = Signal(str)  # short in-app message
     requestSettings = Signal()
     requestShow = Signal()
+    appLanguageChanged = Signal()  # Python-made text is in the new language
     _sw_event = Signal(str, str)  # from the keyboard-hook thread
 
     def __init__(self, settings: SettingsMap, raw: Settings, app: QApplication,
@@ -141,6 +144,7 @@ class Backend(QObject):
         self._dispatch = _Dispatcher()
         self._pool = QThreadPool.globalInstance()
         self.tray: QSystemTrayIcon | None = None
+        self.engine: QQmlApplicationEngine | None = None  # retranslated when the app language changes
         self._device = device.detect()
 
         # prediction state
@@ -180,6 +184,10 @@ class Backend(QObject):
         self._update_state = "idle"  # idle|checking|available|current|error
         self._update_info: updates.UpdateInfo | None = None
         self._update_message = ""
+        self._auto_checking = False
+        self._update_timer = QTimer(self, singleShot=True)  # the daily check: see auto_check_updates
+        self._update_timer.timeout.connect(self.auto_check_updates)
+        self._notify_url = ""  # opened when the last notification is clicked
 
         # speech
         self.speech = Speech(self)
@@ -210,6 +218,19 @@ class Backend(QObject):
             self._apply_ai_policy()
         if key == "typing_mode":
             self._apply_typing_mode()
+        if key == "app_language":
+            self._apply_app_language()
+
+    def _apply_app_language(self) -> None:
+        i18n.apply(self._raw.get("app_language"))
+        if self.engine is not None:
+            self.engine.retranslate()  # every qsTr() in QML
+        if self.tray is not None:
+            _translate_tray(self.tray)
+        self.appLanguageChanged.emit()
+        self.languagesChanged.emit()  # their names
+        self.voiceOptionsChanged.emit()  # their descriptions
+        self.aiChanged.emit()  # aiBlockedReason
 
     def _chosen_voice(self) -> str:
         return self._raw.get("natural_voices").get(self._raw.get("language"), "")
@@ -224,23 +245,25 @@ class Backend(QObject):
     def finish_startup(self) -> None:
         self._apply_typing_mode()
         self._apply_ai_policy()
+        self._update_timer.start(30_000)  # first daily update check, once the app has settled
 
     # ------------------------------------------------------------------ device
     @Property(str, constant=True)
     def recommendedTier(self) -> str:
         return self._device.recommended_tier
 
-    @Property(str, constant=True)
+    @Property(str, notify=appLanguageChanged)
     def deviceSummary(self) -> str:
-        return f"{self._device.ram_gb:g} GB memory, {self._device.cores} processor threads"
+        return tr("{ram} GB memory, {cores} processor threads",
+                  ram=f"{self._device.ram_gb:g}", cores=self._device.cores)
 
     @Property(str, constant=True)
     def version(self) -> str:
         return config.VERSION
 
-    @Property(str, constant=True)
+    @Property(str, notify=appLanguageChanged)
     def aiWarning(self) -> str:
-        return AI_WARNING
+        return tr(AI_WARNING)
 
     @Property(str, constant=True)
     def systemAccent(self) -> str:
@@ -268,7 +291,7 @@ class Backend(QObject):
             if lang != "en":
                 self._raw.set("language", "en")
                 self._settings.insert("language", "en")
-                self.toast.emit("That language is not downloaded yet. Using English.")
+                self.toast.emit(tr("That language is not downloaded yet. Using English."))
             lang = "en"
             paths = langpacks.lexicon_paths("en")
         assert paths is not None
@@ -281,7 +304,7 @@ class Backend(QObject):
             self._set_predictor(load())
             return
         self._lang_busy = True
-        self._lang_message = "Loading words…"
+        self._lang_message = tr("Loading words…")
         self.languageStateChanged.emit()
 
         def done(pred: Predictor) -> None:
@@ -292,7 +315,7 @@ class Backend(QObject):
 
         def failed(msg: str) -> None:
             self._lang_busy = False
-            self._lang_message = f"Could not load the language: {msg}"
+            self._lang_message = tr("Could not load the language: {error}", error=msg)
             self.languageStateChanged.emit()
 
         self.run_async(load, done, failed)
@@ -340,7 +363,7 @@ class Backend(QObject):
             return
         self._lang_busy = True
         self._lang_progress = 0.0
-        self._lang_message = "Downloading…"
+        self._lang_message = tr("Downloading…")
         self._lang_pending = code
         self.languageStateChanged.emit()
 
@@ -408,7 +431,7 @@ class Backend(QObject):
             return
         self._voice_busy = True
         self._voice_progress = 0.0
-        self._voice_message = f"Downloading {voice.name}…"
+        self._voice_message = tr("Downloading {name}…", name=voice.name)
         self._voice_pending = voice_id
         self.voiceStateChanged.emit()
 
@@ -563,7 +586,7 @@ class Backend(QObject):
         if self._predictor:
             self._predictor.user.clear_learning()
             self._after_words_change()
-            self.toast.emit("Learned words were cleared.")
+            self.toast.emit(tr("Learned words were cleared."))
 
     def _after_words_change(self) -> None:
         self._save_user()
@@ -574,10 +597,15 @@ class Backend(QObject):
     def speak(self, text: str) -> None:
         self.speech.say(text)
 
+    @Slot()
+    def testVoice(self) -> None:
+        """The "Test voice" button: a sentence in the language the voice reads (the writing language)."""
+        self.speech.say(sample_sentence(self._raw.get("language")))
+
     @Slot(str)
     def copyText(self, text: str) -> None:
         QGuiApplication.clipboard().setText(text)
-        self.toast.emit("Copied - paste it anywhere with Ctrl+V.")
+        self.toast.emit(tr("Copied - paste it anywhere with Ctrl+V."))
 
     @Slot(str)
     def openUrl(self, url: str) -> None:
@@ -586,8 +614,21 @@ class Backend(QObject):
 
     @Slot(str, str)
     def notify(self, title: str, message: str) -> None:
-        if not notify(self.tray, title, message):
+        if not self._notify(title, message):
             self.toast.emit(message)
+
+    def _notify(self, title: str, message: str, url: str = "") -> bool:
+        """System notification; clicking it opens *url* where the system allows."""
+        self._notify_url = url
+        return notify(self.tray, title, message)
+
+    def _clickable_notifications(self) -> bool:
+        return (self.tray is not None and self.tray.isVisible()
+                and QSystemTrayIcon.supportsMessages())
+
+    def notification_clicked(self) -> None:
+        if self._notify_url:
+            self.openUrl(self._notify_url)
 
     @Slot()
     def showBar(self) -> None:
@@ -615,9 +656,9 @@ class Backend(QObject):
     def systemWideSupported(self) -> bool:
         return self._sw_supported
 
-    @Property(str, constant=True)
+    @Property(str, notify=appLanguageChanged)
     def systemWideReason(self) -> str:
-        return self._sw_reason
+        return tr(self._sw_reason)
 
     @Property(bool, notify=systemWideChanged)
     def systemWideActive(self) -> bool:
@@ -634,7 +675,7 @@ class Backend(QObject):
             except Exception as exc:  # noqa: BLE001
                 log.warning("system-wide typing failed: %s", exc)
                 self._sw = None
-                self.toast.emit(f"System-wide typing could not start: {exc}")
+                self.toast.emit(tr("System-wide typing could not start: {error}", error=exc))
         elif not want and self._sw is not None:
             self._sw.stop()
             self._sw = None
@@ -701,7 +742,7 @@ class Backend(QObject):
 
     @Property(str, notify=aiChanged)
     def aiBlockedReason(self) -> str:
-        return self._policy().reason
+        return tr(self._policy().reason) if self._policy().reason else ""
 
     @Property(bool, notify=aiChanged)
     def aiPanelOpen(self) -> bool:
@@ -750,22 +791,23 @@ class Backend(QObject):
         """Start an AI task. Returns False (and explains why) when AI is not allowed."""
         policy = self._policy()
         if self._raw.get("exam_mode"):
-            self.notify(config.APP_NAME, EXAM_BLOCK_MESSAGE)
+            self.notify(config.APP_NAME, tr(EXAM_BLOCK_MESSAGE))
             return False
         if not policy.enabled:
-            self.toast.emit(policy.reason)
+            self.toast.emit(tr(policy.reason))
             return False
         text = text.strip()
         if not text:
-            self.toast.emit("Type or select some text first.")
+            self.toast.emit(tr("Type or select some text first."))
             return False
         if task in ("define", "translate") and not ai_tasks.is_single_word(text):
-            self.toast.emit("Select a single word to define." if task == "define" else
-                            "Translation works one word at a time: select a single word.")
+            self.toast.emit(tr("Select a single word to define.") if task == "define" else
+                            tr("Translation works one word at a time: select a single word."))
             return False
         target = ai_tasks.LANGUAGE_NAMES.get(self._raw.get("ai_translate_target"), "")
-        titles = {"improve": "Improved sentence", "define": f"Meaning of “{text}”",
-                  "translate": f"“{text}” in {target}" if target else "Translation"}
+        titles = {"improve": tr("Improved sentence"), "define": tr("Meaning of “{word}”", word=text),
+                  "translate": (tr("“{word}” in {language}", word=text, language=tr(target))
+                                if target else tr("Translation"))}
         self._ai_title = titles.get(task, task)
         self._ai_open = True
         self._ai_busy = True
@@ -786,7 +828,7 @@ class Backend(QObject):
         def work() -> str:
             client.start()
             if cancel.is_set():
-                raise AIError("Cancelled.")
+                raise AIError(tr("Cancelled."))
             if not client.has_model(model):
                 raise _NeedsModel(model)
             return ai_tasks.clean(client.generate(model, prompt, system, keep_alive=keep))
@@ -803,8 +845,8 @@ class Backend(QObject):
             self._ai_busy = False
             if msg.startswith(_NeedsModel.PREFIX):
                 self._ai_needs_model = True
-                self._ai_error = (f"The AI model “{model}” needs to be downloaded once "
-                                  f"(about 1 GB). After that it works offline.")
+                self._ai_error = tr("The AI model “{model}” needs to be downloaded once "
+                                    "(about 1 GB). After that it works offline.", model=model)
             elif not cancel.is_set():
                 self._ai_error = msg
             self.aiChanged.emit()
@@ -845,7 +887,7 @@ class Backend(QObject):
     @Slot()
     def downloadAiModel(self) -> None:
         if self._raw.get("exam_mode") or not self._policy().enabled:
-            self.notify(config.APP_NAME, self._policy().reason or EXAM_BLOCK_MESSAGE)
+            self.notify(config.APP_NAME, tr(self._policy().reason or EXAM_BLOCK_MESSAGE))
             return
         model, client, cancel = self._model(), self._ai, self._ai_cancel
         self._ai_busy = True
@@ -893,7 +935,7 @@ class Backend(QObject):
             return str(exc)
         except OSError as exc:
             log.warning("Could not save the exam mode password: %s", exc)
-            return "Could not save the password, so exam mode is still off."
+            return tr("Could not save the password, so exam mode is still off.")
         self.examLockChanged.emit()
         self._settings.apply("exam_mode", True)
         return ""
@@ -904,14 +946,14 @@ class Backend(QObject):
         if self._exam_lock.is_set():
             wait = self._exam_lock.wait_seconds()
             if wait:
-                return f"Too many wrong passwords. Try again in {wait} seconds."
+                return tr("Too many wrong passwords. Try again in {seconds} seconds.", seconds=wait)
             if not self._exam_lock.verify(password):
-                return "Wrong password."
+                return tr("Wrong password.")
             try:
                 self._exam_lock.clear()
             except OSError as exc:
                 log.warning("Could not delete the exam mode password: %s", exc)
-                return "Could not remove the password, so exam mode is still on."
+                return tr("Could not remove the password, so exam mode is still on.")
             self.examLockChanged.emit()
         self._settings.apply("exam_mode", False)
         return ""
@@ -920,9 +962,9 @@ class Backend(QObject):
     def aiTryUse(self, _reason: str = "") -> None:
         """Called when a disabled AI control is touched (exam mode notification)."""
         if self._raw.get("exam_mode"):
-            self.notify(config.APP_NAME, EXAM_BLOCK_MESSAGE)
+            self.notify(config.APP_NAME, tr(EXAM_BLOCK_MESSAGE))
         else:
-            self.toast.emit(self._policy().reason)
+            self.toast.emit(tr(self._policy().reason))
 
     # ------------------------------------------------------------------ updates
     @Property(str, notify=updateStateChanged)
@@ -939,22 +981,66 @@ class Backend(QObject):
 
     @Slot()
     def checkForUpdates(self) -> None:
+        """The "Check for updates" button: the result is a system notification.
+        When a new version is out, the "Download update" dialog opens too; when
+        no notification can be shown, the result is shown in a dialog instead."""
+        if self._update_state == "checking":
+            return
         self._update_state = "checking"
-        self._update_message = "Checking for updates…"
+        self._update_message = tr("Checking for updates…")
         self.updateStateChanged.emit()
+
+        def finish(state: str, title: str, message: str, url: str = "") -> None:
+            shown = self._notify(title, message, url)
+            self._update_message = message
+            self._update_state = state if state == "available" or not shown else "idle"
+            self.updateStateChanged.emit()
 
         def done(info: updates.UpdateInfo) -> None:
             self._update_info = info
-            self._update_state = "available" if info.available else "current"
-            self._update_message = (f"Version {info.latest} is available."
-                                    if info.available else
-                                    f"You have the latest version ({config.VERSION}).")
-            self.updateStateChanged.emit()
+            self._settings.apply("update_last_check", int(time.time()))
+            if info.available:
+                self._settings.apply("update_announced", info.latest)  # no daily reminder too
+                finish("available", tr("Update available"),
+                       tr("Version {version} is available.", version=info.latest), info.url)
+            else:
+                finish("current", tr("No updates"),
+                       tr("You have the latest version ({version}).", version=config.VERSION))
 
         def failed(msg: str) -> None:
-            self._update_state = "error"
-            self._update_message = msg
-            self.updateStateChanged.emit()
+            finish("error", tr("Update check failed"), msg)
+
+        self.run_async(updates.check, done, failed)
+
+    def auto_check_updates(self) -> None:
+        """The daily check behind "Tell me when an update is available".
+
+        Runs 30 s after start-up and then every hour, but only asks GitHub once
+        a day. A new version is announced once, with a system notification;
+        nothing is shown when there is no update or the check fails.
+        """
+        self._update_timer.start(3_600_000)
+        if (not self._raw.get("update_notify") or self._auto_checking
+                or self._update_state == "checking"
+                or time.time() - self._raw.get("update_last_check") < 86_400):
+            return
+        self._auto_checking = True
+
+        def done(info: updates.UpdateInfo) -> None:
+            self._auto_checking = False
+            self._settings.apply("update_last_check", int(time.time()))
+            if not info.available or info.latest == self._raw.get("update_announced"):
+                return
+            self._settings.apply("update_announced", info.latest)
+            self._update_info = info
+            how = (tr("Click here to download it.") if self._clickable_notifications()
+                   else tr("Choose “Check for updates” in the ⋮ menu to download it."))
+            self._notify(tr("Update available"),
+                         tr("{app} {version} is available.", app=config.APP_NAME, version=info.latest)
+                         + " " + how, info.url)
+
+        def failed(_msg: str) -> None:
+            self._auto_checking = False  # stay quiet; the hourly tick tries again
 
         self.run_async(updates.check, done, failed)
 
@@ -984,21 +1070,31 @@ def _setup_tray(app: QApplication, backend: Backend, icon: QIcon) -> QSystemTray
     tray = QSystemTrayIcon(icon, app)
     tray.setToolTip(config.APP_NAME)
     menu = QMenu()
-    show = QAction("Show word bar", menu)
+    show = QAction(menu)
     show.triggered.connect(backend.requestShow.emit)
-    settings = QAction("Settings", menu)
+    settings = QAction(menu)
     settings.triggered.connect(backend.requestSettings.emit)
-    quit_ = QAction("Quit", menu)
+    quit_ = QAction(menu)
     quit_.triggered.connect(app.quit)
     menu.addActions([show, settings])
     menu.addSeparator()
     menu.addAction(quit_)
     tray.setContextMenu(menu)
+    tray._actions = (show, settings, quit_)
+    _translate_tray(tray)
     tray.activated.connect(lambda reason: backend.requestShow.emit()
                            if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
+    tray.messageClicked.connect(backend.notification_clicked)
     tray._menu = menu  # keep a reference
     tray.show()
     return tray
+
+
+def _translate_tray(tray: QSystemTrayIcon) -> None:
+    show, settings, quit_ = tray._actions
+    show.setText(tr("Show word bar"))
+    settings.setText(tr("Settings"))
+    quit_.setText(tr("Quit"))
 
 
 class AppContext:
@@ -1022,6 +1118,7 @@ def create_app(argv: list[str] | None = None) -> AppContext:
     app.setWindowIcon(icon)
 
     raw = Settings(config.config_dir() / "settings.json")
+    i18n.apply(raw.get("app_language"))
     if not raw.get("first_run_done"):
         raw.set("device_tier", device.detect().recommended_tier)
     exam_lock = ExamLock(config.config_dir() / "exam_lock.json")
@@ -1036,6 +1133,7 @@ def create_app(argv: list[str] | None = None) -> AppContext:
     qmlRegisterSingletonInstance(Speech, "SimpleDislexic", 1, 0, "Speech", backend.speech)
 
     engine = QQmlApplicationEngine()
+    backend.engine = engine
     engine.addImageProvider("icons", IconProvider())
     engine.addImportPath(str(config.QML_DIR))
     engine.load(QUrl.fromLocalFile(str(config.QML_DIR / "Main.qml")))

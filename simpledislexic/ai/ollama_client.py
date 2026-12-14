@@ -10,6 +10,7 @@ from typing import Callable
 import requests
 
 from simpledislexic import config
+from simpledislexic.i18n import tr
 
 
 class AIError(Exception):
@@ -55,7 +56,7 @@ class OllamaClient:
             if self._process.poll() is not None:
                 break
             time.sleep(0.3)
-        raise AIError("The local AI server did not start.")
+        raise AIError(tr("The local AI server did not start."))
 
     def stop_if_owned(self) -> None:
         proc, self._process = self._process, None
@@ -77,7 +78,7 @@ class OllamaClient:
             resp.raise_for_status()
             return [m["name"] for m in resp.json().get("models", [])]
         except (requests.RequestException, ValueError, KeyError) as exc:
-            raise AIError(f"Could not list AI models: {exc}") from exc
+            raise AIError(tr("Could not list AI models: {error}", error=exc)) from exc
 
     def has_model(self, model: str) -> bool:
         names = self.models()
@@ -90,10 +91,10 @@ class OllamaClient:
             with self.http.post(f"{self.base_url}/api/pull", json={"model": model},
                                 stream=True, timeout=(10, 600)) as resp:
                 if resp.status_code != 200:
-                    raise AIError(f"Model download failed (HTTP {resp.status_code}).")
+                    raise AIError(tr("Model download failed (HTTP {status}).", status=resp.status_code))
                 for line in resp.iter_lines():
                     if cancelled():
-                        raise AIError("Model download cancelled.")
+                        raise AIError(tr("Model download cancelled."))
                     if not line:
                         continue
                     msg = json.loads(line)
@@ -103,7 +104,7 @@ class OllamaClient:
                         total, done = msg.get("total") or 0, msg.get("completed") or 0
                         progress(done / total if total else 0.0, str(msg.get("status", "")))
         except (requests.RequestException, ValueError) as exc:
-            raise AIError(f"Model download failed: {exc}") from exc
+            raise AIError(tr("Model download failed: {error}", error=exc)) from exc
 
     # ---------- inference ----------
     def generate(self, model: str, prompt: str, system: str = "",
@@ -114,15 +115,15 @@ class OllamaClient:
         try:
             resp = self.http.post(f"{self.base_url}/api/generate", json=body, timeout=timeout)
         except requests.RequestException as exc:
-            raise AIError(f"The local AI did not answer: {exc}") from exc
+            raise AIError(tr("The local AI did not answer: {error}", error=exc)) from exc
         if resp.status_code == 404:
-            raise AIError(f"The AI model '{model}' is not installed yet.")
+            raise AIError(tr("The AI model “{model}” is not installed yet.", model=model))
         if resp.status_code != 200:
-            raise AIError(f"Local AI error (HTTP {resp.status_code}).")
+            raise AIError(tr("Local AI error (HTTP {status}).", status=resp.status_code))
         try:
             return str(resp.json()["response"]).strip()
         except (ValueError, KeyError) as exc:
-            raise AIError("The local AI sent an unexpected reply.") from exc
+            raise AIError(tr("The local AI sent an unexpected reply.")) from exc
 
     def preload(self, model: str, keep_alive: str | int) -> None:
         """Load the model into memory without generating anything."""

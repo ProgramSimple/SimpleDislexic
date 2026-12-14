@@ -14,6 +14,18 @@ log = logging.getLogger(__name__)
 
 PREFERRED_ENGINES = ("winrt", "sapi", "darwin", "speechd", "flite")
 
+# What "Test voice" reads. It is in the voice's language (the language you write
+# in), not the app language: a French voice reading English sounds wrong.
+SAMPLE_SENTENCES = {
+    "en": "This is how words will sound.",
+    "fr": "Voici comment les mots vont sonner.",
+    "es": "Así es como sonarán las palabras.",
+}
+
+
+def sample_sentence(lang: str) -> str:
+    return SAMPLE_SENTENCES.get(lang, SAMPLE_SENTENCES["en"])
+
 
 class Speech(QObject):
     availableChanged = Signal()
