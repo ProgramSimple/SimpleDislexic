@@ -1,0 +1,26 @@
+{
+  "fr": [
+    {
+      "file": "fr.tsv.gz",
+      "sha256": "479029dcf3936aec845f784c7f8368479969484f62a6ea650cccc462fa6960b4",
+      "size": 268969
+    },
+    {
+      "file": "fr.fixes.tsv.gz",
+      "sha256": "845abdfd51a01b5428b1a4c8765ebc69c1b7f54bc6f707cedf4bf974a661e8e6",
+      "size": 218
+    }
+  ],
+  "es": [
+    {
+      "file": "es.tsv.gz",
+      "sha256": "52f84a042f62241beee6779ac4cac8aa349dbe8aa7d22f0a5ef19e55d7fb2050",
+      "size": 252338
+    },
+    {
+      "file": "es.fixes.tsv.gz",
+      "sha256": "79c55be5a32b56f60434d174d6253c6e63a12b7326e78c728f9bb20299a6bebd",
+      "size": 190
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SimpleDislexic
+GenericName=Word predictor
+Comment=Free, offline word prediction for people with dyslexia
+Exec=simpledislexic
+Icon=simpledislexic
+Terminal=false
+Categories=Utility;Accessibility;Education;Qt;
+Keywords=dyslexia;spelling;prediction;writing;read aloud;
+StartupWMClass=simpledislexic
